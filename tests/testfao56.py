@@ -2,7 +2,7 @@ import unittest
 from numpy import pi, array, full, testing
 from pandas import date_range, DatetimeIndex, Series
 from xarray import DataArray, Dataset
-import pyet as et
+import etkit as et
 
 
 class TestFAO56(unittest.TestCase):

@@ -4,7 +4,7 @@ from numpy import full, pi
 from pandas import Series, DatetimeIndex, date_range
 from xarray import testing, DataArray
 
-import pyet as et
+import etkit as et
 
 
 class Testalternative(unittest.TestCase):

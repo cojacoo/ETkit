@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-import pyet as et
+import etkit as et
 
 tmean = pd.Series(data=20 * np.sin(np.linspace(0, 1, 365) * 2 * np.pi),
                   index=pd.date_range("2001-01-01", "2001-12-31", freq="D"))

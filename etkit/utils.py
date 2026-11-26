@@ -5,7 +5,7 @@ from xarray import DataArray
 
 def show_versions():
     """Method to print the version of dependencies."""
-    from pyet import __version__ as ps_version
+    from etkit import __version__ as ps_version
     from pandas import __version__ as pd_version
     from numpy import __version__ as np_version
     from sys import version as os_version
@@ -77,7 +77,7 @@ def check_lat(lat, shape=None):
         lat1 = lat.values
     if not (-1.6 < numpy.mean(lat1) < 1.6):
         raise Exception(
-            "Latitude must be provided in radians! Use pyet.deg_to_rad()"
+            "Latitude must be provided in radians! Use etkit.deg_to_rad()"
             "to convert from degrees to radians."
         )
     return lat1

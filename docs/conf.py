@@ -38,7 +38,7 @@ with open("publications.bib", mode="w") as file:
 
 # -- Project information -----------------------------------------------------
 
-project = "pyet"
+project = "ETkit"
 copyright = "{}, M. Vremec, R.A. Collenteur".format(year)
 author = "M. Vremec, R.A. Collenteur"
 

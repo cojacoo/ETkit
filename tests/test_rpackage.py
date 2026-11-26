@@ -4,7 +4,7 @@ from numpy import full, log, tile, newaxis, asarray
 import pandas as pd
 from xarray import DataArray, testing
 
-import pyet as et
+import etkit as et
 
 
 class Testr(unittest.TestCase):

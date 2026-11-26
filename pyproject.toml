@@ -2,9 +2,9 @@
 requires = ["setuptools", "wheel"]
 
 [project]
-name = "pyet"
+name = "ETkit"
 dynamic = ["version"]
-description = "pyet - Estimation of Potential Evaporation"
+description = "ETkit - evapotranspiration, evaporation, transpiration and actual ET methods with a scikit-style API (fork of pyet)"
 readme = "README.md"
 authors = [
     {name = "Matevz Vremec", email = "matevz.vremec@uni-graz.at"},
@@ -31,7 +31,7 @@ classifiers = [
 ]
 
 [project.urls]
-Source = "https://github.com/pyet-org/pyet"
+Upstream = "https://github.com/pyet-org/pyet"
 Tracker = "https://github.com/pyet-org/pyet/issues"
 Help = "https://github.com/pyet-org/pyet/discussions"
 homepage = "https://github.com/pyet-org/pyet"
@@ -39,7 +39,7 @@ repository = "https://github.com/pyet-org/pyet"
 documentation = "https://pyet.readthedocs.io"
 
 [tool.setuptools.dynamic]
-version = { attr = "pyet.version.__version__" }
+version = { attr = "etkit.version.__version__" }
 
 [tool.black]
 line-length = 88
