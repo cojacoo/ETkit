@@ -48,6 +48,6 @@ from .rad_utils import (
     calc_rso,
 )
 from . import aet, forcing
-from .aet import szilagyi_jozsa
+from .aet import szilagyi, szilagyi_jozsa
 from .version import __version__
 from .utils import show_versions

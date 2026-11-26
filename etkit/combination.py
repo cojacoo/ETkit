@@ -57,8 +57,8 @@ def penman(
     n=None,
     nn=None,
     rso=None,
-    aw=1,
-    bw=0.537,
+    aw=2.626,  # ETkit: pyet 1.5.0 default was aw=1, see Notes
+    bw=1.381,  # ETkit: pyet 1.5.0 default was bw=0.537, see Notes
     a=1.35,
     b=-0.35,
     ea=None,
@@ -106,9 +106,9 @@ def penman(
     rso: float or pandas.Series or xarray.DataArray, optional
         clear-sky solar radiation [MJ m-2 day-1].
     aw: float, optional
-        wind coefficient [-].
+        wind function intercept [mm d-1 kPa-1].
     bw: float, optional
-        wind coefficient [-].
+        wind function slope [mm d-1 kPa-1 (m s-1)-1].
     a: float, optional
         empirical coefficient for Net Long-Wave radiation [-].
     b: float, optional
@@ -139,6 +139,14 @@ def penman(
     Notes
     -----
     Following :cite:t:`penman_natural_1948` and :cite:t:`valiantzas_simplified_2006`.
+
+    **Changed in ETkit (relative to pyet 1.5.0):** the default wind function is
+    now Penman (1948) in SI units, f(u) = 2.626 + 1.381 u [mm d-1 kPa-1], as in
+    :cite:t:`mcmahon_estimating_2013` and pyet's own benchmark tests.
+    :cite:t:`shuttleworth_evaporation_1993` gives 6.43 (1 + 0.536 u) / lambda,
+    about 2.62 + 1.41 u. The pyet default (aw=1, bw=0.537) lacked the factor
+    2.626 (Penman's 0.35 mm d-1 mmHg-1 in kPa), so its aerodynamic term was
+    about 2.6 times too small. For Penman (1956) use aw=1.313, bw=1.381.
 
     .. math:: PET = \\frac{\\frac{\\Delta (R_n-G)}{\\lambda} +
         \\gamma (a_w + b_w u_2) (e_s-e_a)}{(\\Delta +\\gamma)}

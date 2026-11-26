@@ -9,7 +9,8 @@ method registry that records the genealogy, drivers and validity of every method
 [docs/science.md](docs/science.md) for scientific notes, sources and implementation decisions.
 
 ETkit is a fork of [pyet](https://github.com/pyet-org/pyet) (v1.5.0, MIT licence) by Vremec, Collenteur and Birk.
-All pyet methods are kept unchanged and can be called as before, with `import etkit as et`.
+All pyet methods can be called as before, with `import etkit as et`. Changes to pyet methods are
+marked in the code and listed under [Changes to pyet](#changes-to-pyet).
 Please cite pyet when you use these methods (see below).
 
 ## Installation
@@ -56,7 +57,8 @@ $^a$ $T_{max}$ and $T_{min}$ can also be provided. $^b$ $RH_{max}$ and $RH_{min}
 | Method | etkit function | Kind | Inputs | Reference |
 |:--|:--|:--|:--|:--|
 | Thornthwaite | `thornthwaite` | PET (monthly, spread to daily) | T, Lat. | Thornthwaite (1948); Willmott et al. (1985) for T ≥ 26.5 °C |
-| Szilagyi-Jozsa | `szilagyi_jozsa` | ETact, complementary relationship | T, RH, R, u2 (optional), Lat., El. | Szilagyi & Jozsa (2008) |
+| Szilagyi (nonlinear CR) | `szilagyi` | ETact, calibration-free complementary relationship; monthly | T, RH, R, u2, Lat., El. | Szilagyi et al. (2017); Szilagyi (2021) |
+| Szilagyi-Jozsa | `szilagyi_jozsa` | ETact, symmetric linear CR | T, RH, R, u2 (optional), Lat., El. | Szilagyi & Jozsa (2008) |
 | scPDSI | `indices.compute_scpdsi` | drought index | P, PET | Wells et al. (2004) |
 | SPI | `indices.compute_spi` | drought index | P | McKee et al. (1993) |
 | SPEI | `indices.compute_spei` | drought index | P, PET | Vicente-Serrano et al. (2010) |
@@ -75,7 +77,7 @@ from etkit.indices import compute_spei
 
 df = et.forcing.dwd.daily("Chemnitz", start="1991-01-01")  # DWD open data, wind converted to 2 m
 eto = et.forcing.call(et.pm_fao56, df)
-eta = et.forcing.call(et.szilagyi_jozsa, df)
+eta = et.forcing.call(et.szilagyi, df)  # CR methods are meant for monthly means
 spei3 = compute_spei(df.precip, eto, scale=3)
 ```
 
@@ -83,6 +85,14 @@ Sources: DWD Climate Data Center (daily `kl` and `solar`, CC BY 4.0) and Meteost
 (`et.forcing.from_meteostat`, unit conversion only).
 
 Scientific notes, checks against the course code and known issues are in [docs/science.md](docs/science.md).
+
+## Changes to pyet
+
+| Function | Change | Reason |
+|:--|:--|:--|
+| `penman` | default `aw=2.626, bw=1.381` (pyet: `aw=1, bw=0.537`) | Penman (1948) wind function in SI units; the pyet default lacked the factor 2.626, so PET was about 23 % too low |
+
+Details in [docs/science.md](docs/science.md).
 
 ## Examples and documentation
 

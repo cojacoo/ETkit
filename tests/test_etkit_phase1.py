@@ -104,3 +104,31 @@ def test_from_meteostat_units_and_call():
     ref = et.pm_fao56(f.tmean, f.wind, tmax=f.tmax, tmin=f.tmin, rh=f.rh, n=f.n,
                       pressure=f.pressure, lat=f.attrs["lat"], elevation=300.0)
     pd.testing.assert_series_equal(pm, ref)
+
+
+def test_penman_default_is_penman_1948_si():
+    """ETkit change vs pyet 1.5.0: default wind function 2.626 + 1.381 u."""
+    t, u, rn, rh = (pd.Series(v, index=IDX) for v in (15.0, 2.0, 10.0, 60.0))
+    a = et.penman(t, u, rn=rn, rh=rh, elevation=0)
+    b = et.penman(t, u, rn=rn, rh=rh, elevation=0, aw=2.626, bw=1.381)
+    pd.testing.assert_series_equal(a, b)
+
+
+def _cr_case(rh):
+    s = lambda v: pd.Series(v, index=IDX[:1])
+    return et.szilagyi(s(15.0), s(2.0), rn=s(10.0), rh=s(rh), elevation=0)
+
+
+def test_szilagyi_wet_limit_equals_penman():
+    """Saturated air: Ew >= Ep, X clipped to 1, so E = Ep (wet environment)."""
+    s = lambda v: pd.Series(v, index=IDX[:1])
+    ep = et.penman(s(15.0), s(2.0), rn=s(10.0), rh=s(100.0), elevation=0, aw=2.6, bw=1.404)
+    assert _cr_case(100.0).iloc[0] == pytest.approx(ep.iloc[0], rel=1e-6)
+
+
+def test_szilagyi_decreases_with_drying_and_nonlinear_below_linear():
+    e = [_cr_case(rh).iloc[0] for rh in (90, 70, 50, 30, 10)]
+    assert all(a > b for a, b in zip(e, e[1:]))
+    s = lambda v: pd.Series(v, index=IDX[:1])
+    lin = et.szilagyi(s(15.0), s(2.0), rn=s(10.0), rh=s(50.0), elevation=0, nonlinear=False)
+    assert _cr_case(50.0).iloc[0] <= lin.iloc[0]

@@ -46,7 +46,8 @@ Source: course modules `et_drought.py` and `dwd.py`
     `max` instead of `nanmax`, so a single NaN stopped the iteration.
   - T_ws is solved by bisection between the dew point and T_a, which is robust where
     fixed-point iteration diverges.
-  - T_ws is capped at T_a. **TODO:** confirm the primary reference for this cap (later CR papers by Szilagyi).
+  - T_ws is capped at T_a, following Szilagyi (2021) [szilagyi_thermodynamic_2021]: E_w should be
+    evaluated at the wet-environment air temperature, which is always below T_a. T_ws only stands in for it.
   - Days with Rn ≤ 0.1 MJ m-2 d-1 or E_Pen ≤ 0 return NaN, as in the course.
   - Check: Chemnitz (DWD 853), 1991–2026: SJ 468 mm a-1, FAO-56 ETo 702 mm a-1, P 730 mm a-1.
 
@@ -79,8 +80,59 @@ pressure, precip`) and site metadata in `attrs` (`lat` in rad, `lat_deg`, `eleva
 - **Meteostat (`forcing.from_meteostat`):** converts units only. Missing wind stays NaN;
   the course filled it with 2 m s-1.
 
-### Open issue found in pyet (upstream)
-`et.penman` defaults to `aw=1, bw=0.537`. Penman (1948) in SI units is f(u) = 2.626 + 1.381 u
-(= 2.626 (1 + 0.536 u)), so the default aerodynamic term is about 2.6× too small:
-−23 % PET on the test data. pyet's own tests pass `aw=2.626, bw=1.381` explicitly, so the
-defaults are untested. ETkit keeps upstream behaviour for now; to be reported upstream.
+## Changes to pyet methods (2026-11-27)
+
+### `et.penman`: default wind function corrected
+pyet 1.5.0 defaulted to `aw=1, bw=0.537`. Penman (1948) in SI units is f(u) = 2.626 + 1.381 u
+mm d-1 kPa-1 [mcmahon_estimating_2013], i.e. 2.626 (1 + 0.536 u): Penman's 0.35 mm d-1 mmHg-1
+converted to kPa. Shuttleworth (1993) [shuttleworth_evaporation_1993] gives 6.43 (1 + 0.536 u)/λ,
+about 2.62 + 1.41 u. The pyet default was missing the factor 2.626, so the aerodynamic term was
+about 2.6× too small and PET 23 % too low on synthetic test data.
+- **ETkit default:** `aw=2.626, bw=1.381`, the values pyet's own benchmark tests already passed explicitly.
+- **Effect at Chemnitz:** Penman 842 mm a-1 (FAO-56 ETo 702).
+- The change is marked in the code (signature comment and docstring note) and covered by a test.
+- Still to report upstream (pyet-org/pyet).
+
+## Complementary relationship, updated after Szilagyi (2021) (2026-11-27)
+
+Source: Szilagyi (2021), "On the thermodynamic foundations of the complementary relationship of
+evaporation" [szilagyi_thermodynamic_2021]. A corrigendum exists (J. Hydrol. 595, 126031) but has
+not been checked yet. **TODO:** check it.
+
+The paper derives the CR from the isenthalps (slope −γ) of the air at measurement height and of the
+surface in the e–T phase diagram. A linear CR follows from a constant relative speed along both
+isenthalps; relaxing that assumption gives the nonlinear CR. Points relevant to the code:
+
+1. **T_ws cap.** E_w performs better when T_ws is capped at T_a (Sect. 3). This is now the cited
+   source for the cap in both CR functions.
+2. **Calibration-free version (Conclusions):** the full-flux nonlinear CR with E_w at T_ws^SJ.
+   `et.szilagyi` implements it [szilagyi_calibration-free_2017, brutsaert_generalized_2015]:
+   - E_p: Penman (1948), Δ at T_a, wind function 0.26 (1 + 0.54 u) mm d-1 hPa-1.
+   - E_w: α Δ(T_ws) Q_n / (Δ(T_ws) + γ), with T_ws from the SJ2008 Bowen ratio, capped at T_a.
+   - E_p,dry: Penman with e_a = 0 at T_a,dry = T_a + e_a/γ (eq. 7), Δ at T_a,dry.
+   - X = (E_p,dry − E_p)/(E_p,dry − E_w) · E_w/E_p and y = E/E_p = 2X² − X³ (eqs. 19, 26).
+     `nonlinear=False` gives the linear CR y = X.
+   - α = 1.15 [szilagyi_calibration-free_2017]. The paper calibrates 1.14 at seven Australian FLUXNET sites.
+   - **ETkit decision:** X is clipped to [0, 1] so that 0 ≤ E ≤ E_p. This matters in near-saturated
+     conditions where E_w > E_p.
+   - **Not implemented:** the calibration-free estimate of α from wet-environment cells
+     [szilagyi_calibration-free_2017]. Also the Bowen-ratio and hybrid variants (eqs. 21, 27, 28),
+     T_PT^S (eq. 29) and T_ws^S (eq. 30).
+3. **Time scale.** The paper advises against routine daily use of the CR, and near sudden wetness
+   contrasts such as coasts. Its tests are monthly.
+   - Chemnitz, 1991–2026, in mm a-1:
+
+     | Variant | ET |
+     |:--|--:|
+     | nonlinear, monthly-mean forcing (rn from daily) | 424 |
+     | nonlinear, daily | 370 |
+     | linear, daily | 450 |
+     | SJ2008, daily | 468 |
+     | P | 730 |
+
+     With monthly forcing, P − ET = 306 mm a-1, a plausible runoff for the region.
+   - The daily nonlinear run is lower because the convex y(X) is applied to daily values.
+4. **`et.szilagyi_jozsa` (2008, ET = 2E_w − E_p, α = 1.31)** is kept for reproducibility and
+   comparison. Its docstring points to `et.szilagyi`.
+5. **Earlier course bug.** The course's T_ws iteration (phase 1 notes) explains why its SJ output
+   was unusable. It was a coding error, not a problem with the SJ2008 theory.
