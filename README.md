@@ -86,6 +86,25 @@ Sources: DWD Climate Data Center (daily `kl` and `solar`, CC BY 4.0) and Meteost
 
 Scientific notes, checks against the course code and known issues are in [docs/science.md](docs/science.md).
 
+### Method registry and estimators
+
+Every method has a registry record: kind, family, parents (genealogy), year, references,
+drivers (read from the function signature), free parameters, time step and the region of the
+original calibration.
+
+```python
+et.registry.query(kind="PET", needs={"tmean", "lat"})   # methods runnable with these drivers
+et.registry.genealogy()                                 # (parent, child) edges
+
+m = et.PET("priestley_taylor").fit(df, et_obs)          # calibrates alpha by least squares
+m.params_, m.score(df, et_obs)                          # fitted parameters, R²
+et.PET("priestley_taylor", alpha=1.26).predict(df)      # parameters passed in stay fixed
+```
+
+The estimators follow the scikit-learn API (`pip install -e .[ml]`): `clone`,
+`GridSearchCV` (use `TimeSeriesSplit`) and `permutation_importance` work out of the box.
+`fit` needs scipy.
+
 ## Changes to pyet
 
 | Function | Change | Reason |

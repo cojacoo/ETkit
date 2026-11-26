@@ -1,0 +1,167 @@
+"""Method registry: machine-readable metadata for every ETkit method.
+
+Drivers are read from the function signatures, so they cannot drift from the
+code. Family, ancestry, references and free parameters are curated here. See
+``docs/science.md`` (phase 2) for the sources and the decisions taken.
+
+>>> et.registry.query(family="radiation", needs={"tmean", "rs"})
+>>> et.registry.genealogy()
+"""
+
+import inspect
+from dataclasses import dataclass, field
+
+import pandas as pd
+
+from . import aet, combination, radiation, temperature
+from .forcing.standard import ATTRS, COLUMNS
+
+# Signature arguments that are meteorological or site drivers, not parameters.
+DRIVERS = set(COLUMNS) | set(ATTRS) | {"rn", "g", "nn", "rso", "tdew", "py"}
+
+# Alternatives for driver groups that pyet resolves internally
+# (calc_rad_net needs rn, rs or sunshine n; calc_ea needs rh, rhmax/rhmin,
+# ea or tmin). Used by query(needs=...).
+RADIATION = ("rn", "rs", "n")
+HUMIDITY = ("rh", "rhmax", "ea", "tmin")
+
+
+@dataclass(frozen=True)
+class Method:
+    name: str
+    func: object
+    kind: str  # PET | AET (later: E, T, Ei, index)
+    family: str
+    year: int
+    reference: tuple  # bibtex keys of the original method
+    parents: tuple = ()
+    params: tuple = ()  # free (calibratable) parameter names
+    any_of: tuple = ()  # driver groups of which at least one is needed
+    timestep: str = "daily"
+    surface: str = None
+    calibrated: str = None  # region/climate of the original calibration
+    known_bias: str = None
+    taxonomy_burns2026: str = None
+    drivers: dict = field(init=False, compare=False)
+
+    def __post_init__(self):
+        sig = inspect.signature(self.func).parameters.values()
+        req = tuple(p.name for p in sig if p.default is p.empty)
+        opt = tuple(p.name for p in sig
+                    if p.default is not p.empty and p.name in DRIVERS)
+        object.__setattr__(self, "drivers", {"required": req, "optional": opt})
+
+    @property
+    def defaults(self):
+        """Default values of the free parameters, from the signature."""
+        sig = inspect.signature(self.func).parameters
+        return {p: sig[p].default for p in self.params}
+
+    def runs_with(self, available):
+        available = set(available)
+        return set(self.drivers["required"]) <= available and all(
+            available & set(g) for g in self.any_of)
+
+
+_C = dict(any_of=(RADIATION, HUMIDITY))  # combination methods
+_ = [
+    # --- combination (Penman line) ---
+    Method("penman", combination.penman, "PET", "combination", 1948,
+           ("penman_natural_1948",), params=("aw", "bw"), surface="open water / grass", **_C),
+    Method("pm", combination.pm, "PET", "combination", 1965,
+           ("monteith_evaporation_1965",), ("penman",), **_C),
+    Method("pm_asce", combination.pm_asce, "PET", "combination", 2005,
+           ("monteith_evaporation_1965",), ("pm",),
+           surface="reference grass (os) / alfalfa (rs)", **_C),
+    Method("pm_fao56", combination.pm_fao56, "PET", "combination", 1998,
+           ("allen_crop_1998",), ("pm",), surface="reference grass, 0.12 m", **_C),
+    Method("kimberly_penman", combination.kimberly_penman, "PET", "combination", 1982,
+           ("wright_new_1982",), ("penman",), calibrated="Kimberly, Idaho (USA)", **_C),
+    Method("thom_oliver", combination.thom_oliver, "PET", "combination", 1977,
+           ("thom_penmans_1977",), ("penman", "pm"), params=("aw", "bw"), **_C),
+    # --- equilibrium / radiation ---
+    Method("priestley_taylor", combination.priestley_taylor, "PET", "radiation", 1972,
+           ("priestley_assessment_1972",), ("penman",), params=("alpha",),
+           any_of=(RADIATION,), surface="wet surface (minimal advection)"),
+    Method("makkink", radiation.makkink, "PET", "radiation", 1957,
+           ("makkink_testing_1957",), ("penman",), params=("k",),
+           calibrated="Netherlands (grass)"),
+    Method("makkink_knmi", radiation.makkink_knmi, "PET", "radiation", 1957,
+           ("makkink_testing_1957",), ("makkink",), calibrated="Netherlands (KNMI)"),
+    Method("fao_24", radiation.fao_24, "PET", "radiation", 1977,
+           ("jensen_evapotranspiration_1990",), ("makkink",)),
+    Method("turc", radiation.turc, "PET", "radiation", 1961,
+           ("turc_estimation_1961",), params=("k",), calibrated="France, North Africa"),
+    Method("jensen_haise", radiation.jensen_haise, "PET", "radiation", 1963,
+           ("jensen_estimating_1963",), params=("cr",), calibrated="western USA (arid)"),
+    Method("abtew", radiation.abtew, "PET", "radiation", 1996,
+           ("abtew_evapotranspiration_1996",), params=("k",), calibrated="South Florida (USA)"),
+    Method("mcguinness_bordne", radiation.mcguinness_bordne, "PET", "radiation", 1972,
+           ("mcguinness_comparison_1972",), params=("k",),
+           calibrated="Coshocton, Ohio (USA), lysimeters"),
+    # --- temperature ---
+    Method("oudin", radiation.oudin, "PET", "temperature", 2005,
+           ("oudin_which_2005",), ("jensen_haise", "mcguinness_bordne"),
+           params=("k1", "k2"), calibrated="308 catchments, France/USA/Australia"),
+    Method("hargreaves", radiation.hargreaves, "PET", "temperature", 1982,
+           ("hargreaves_estimating_1982",), params=("k",),
+           calibrated="Davis, California (USA), lysimeter"),
+    Method("thornthwaite", temperature.thornthwaite, "PET", "temperature", 1948,
+           ("thornthwaite_approach_1948",), timestep="monthly or daily",
+           calibrated="central/eastern USA"),
+    Method("blaney_criddle", temperature.blaney_criddle, "PET", "temperature", 1952,
+           ("blaney_determining_1952",), params=("k",), calibrated="western USA (irrigated)"),
+    Method("hamon", temperature.hamon, "PET", "temperature", 1963,
+           ("hamon_estimating_1963",), params=("k",)),
+    Method("linacre", temperature.linacre, "PET", "temperature", 1977,
+           ("linacre_simple_1977",), ("penman",)),
+    # --- humidity ---
+    Method("haude", temperature.haude, "PET", "humidity", 1955,
+           ("haude_determination_1955",), params=("k",), calibrated="Germany"),
+    Method("romanenko", temperature.romanenko, "PET", "humidity", 1961,
+           ("romanenko_computation_1961",), params=("k",), calibrated="former USSR"),
+    # --- complementary relationship (actual ET) ---
+    Method("szilagyi_jozsa", aet.szilagyi_jozsa, "AET", "complementary", 2008,
+           ("szilagyi_new_2008",), ("penman", "priestley_taylor"), params=("alpha",),
+           any_of=(("rn", "rs"),), timestep="monthly (recommended)"),
+    Method("szilagyi", aet.szilagyi, "AET", "complementary", 2017,
+           ("szilagyi_calibration-free_2017", "szilagyi_thermodynamic_2021"),
+           ("szilagyi_jozsa",), params=("alpha",), any_of=(("rn", "rs"),),
+           timestep="monthly (recommended)"),
+]
+METHODS = {m.name: m for m in _}
+del _, _C
+
+
+def get(name):
+    """Return the :class:`Method` record for ``name``."""
+    try:
+        return METHODS[name]
+    except KeyError:
+        raise KeyError(f"unknown method {name!r}; see et.registry.METHODS") from None
+
+
+def query(needs=None, **filters):
+    """Table of methods, filtered by record fields and available drivers.
+
+    ``needs`` is the set of available forcing columns/attrs; a method is
+    listed if its required drivers are covered and one driver of each
+    alternative group (e.g. rs, rn or n) is present. This is a pre-filter:
+    a method may still need e.g. ``lat`` for clear-sky radiation.
+
+    >>> query(kind="PET", family="temperature", needs={"tmean", "lat"})
+    """
+    ms = [m for m in METHODS.values()
+          if all(getattr(m, k) == v for k, v in filters.items())
+          and (needs is None or m.runs_with(needs))]
+    return pd.DataFrame([dict(
+        name=m.name, kind=m.kind, family=m.family, year=m.year,
+        parents=m.parents, required=m.drivers["required"],
+        params=m.defaults, timestep=m.timestep, calibrated=m.calibrated,
+        reference=m.reference) for m in ms]).set_index("name") if ms else pd.DataFrame()
+
+
+def genealogy():
+    """Ancestry edges (parent, child) between registered methods."""
+    return pd.DataFrame([(p, m.name) for m in METHODS.values() for p in m.parents],
+                        columns=["parent", "child"])

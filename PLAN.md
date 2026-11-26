@@ -70,7 +70,7 @@ Genealogy = `parents` edges. Render the graph from the registry; don't hand-draw
 ## Phases
 0. ✅ **Fork + rename.** Clone pyet with history, rename package, CI, pyet tests green.
 1. ✅ **Ingest course code.** Equality tests et_drought vs pyet (FAO-56 Ex. 18, Hargreaves), then dedupe. Add Thornthwaite, Szilagyi-Jozsa, indices, DWD/Meteostat forcing with a standard-name schema.
-2. **Registry + estimators.** Seed from `methods.xlsx` and GERICS notes.
+2. ✅ **Registry + estimators.** Drivers from signatures (checked against `methods.xlsx`), curated family/parents/params; `PET`/`AET` estimators with least-squares `fit`, sklearn-compatible. Open: verify `calibrated` entries, GERICS validity notes; `Pipeline` moves to phase 3.
 3. **AET.** MARRMoT evap_1..23, FAO-56 Ks, Feddes, Budyko family, CR family (AA, Granger-Gray, Morton CRAE).
 4. **Partitioning.** FAO-56 dual Kc, Shuttleworth-Wallace, soil E (Ritchie, Black, Belmans), interception (Gash, Rutter), snow sublimation.
 5. **Missing PET.** Turc-Wendling, Turc-Ivanov, Morton CRWE/WEE, Richter (open water), McNaughton-Black, Penman open water; coefficient tables (PT alpha after Flint & Childs, Haude factors, Ernstberger forest factors).

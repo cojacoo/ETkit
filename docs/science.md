@@ -2,7 +2,7 @@
 
 Running record of the science behind ETkit: which sources each module draws on, which
 choices we made, and what was checked against what. BibTeX entries live in
-`docs/references.bib`. Keys are given in [brackets].
+`docs/etkit_references.bib`. Keys are given in [brackets].
 
 ## Sources surveyed (2026-11-27)
 
@@ -136,3 +136,65 @@ isenthalps; relaxing that assumption gives the nonlinear CR. Points relevant to 
    comparison. Its docstring points to `et.szilagyi`.
 5. **Earlier course bug.** The course's T_ws iteration (phase 1 notes) explains why its SJ output
    was unusable. It was a coding error, not a problem with the SJ2008 theory.
+
+## Phase 2: registry and estimators (2026-11-27)
+
+### Registry (`etkit.registry`)
+
+- **Drivers come from the function signatures:** arguments without a default are required,
+  and arguments named like a forcing column or site attribute are optional. That way the
+  registry can't drift from the code.
+  - Radiation (rn, rs or n) and humidity (rh, rhmax/rhmin, ea or tmin) are resolved inside
+    pyet's `calc_rad_net` and `calc_ea`, so they appear as `any_of` groups.
+  - `query(needs=...)` is only a pre-filter: a method may still need `lat` for clear-sky
+    radiation.
+- **Check against pyet's `methods.xlsx`:** every driver ticked there is an argument of the
+  function (test `test_drivers_agree_with_pyet_methods_table`). The xlsx is now redundant
+  with the registry but kept as pyet's documentation.
+- **Families:** combination, radiation (equilibrium and radiation-based), temperature,
+  humidity and complementary, as in PLAN.md.
+  - Oudin and Hargreaves are filed as temperature methods: they use only T plus
+    extraterrestrial radiation.
+- **Parents** (only edges between registered methods):
+  - pm ← penman; pm_asce, pm_fao56 ← pm; kimberly_penman ← penman; thom_oliver ← penman, pm
+  - priestley_taylor ← penman (equilibrium term; Slatyer-McIlroy is not registered);
+    makkink ← penman; makkink_knmi, fao_24 ← makkink
+  - oudin ← jensen_haise, mcguinness_bordne (same T + 5 form)
+  - linacre ← penman (simplified Penman)
+  - szilagyi_jozsa ← penman, priestley_taylor; szilagyi ← szilagyi_jozsa
+  - Parents outside the package (Dalton, Bouchet, Slatyer-McIlroy) are added when those
+    methods are.
+- **Free parameters** are the empirical coefficients of each method (PT alpha, Makkink k,
+  Hargreaves k, Oudin k1/k2, CR alpha, Penman aw/bw …). Constants such as the FAO-56
+  Cn/Cd or albedo are not free.
+- **`calibrated` (region/climate of the original calibration)** is filled from memory of
+  the review literature (McMahon et al. 2013; Xu & Singh 2000/2001; Oudin et al. 2005).
+  **TODO:** verify each entry against the original paper. `known_bias` and
+  `taxonomy_burns2026` stay empty until phases 3 and 6.
+- `fao_24` is dated 1977 (Doorenbos & Pruitt, FAO-24) but cites
+  [jensen_evapotranspiration_1990], as in pyet. `pm_asce` is dated 2005 (ASCE-EWRI
+  standardised equation).
+
+### Estimators (`etkit.estimators`)
+
+- `et.PET(name, **params)` and `et.AET(name, **params)` check the record's kind.
+  - `predict(X)` calls the method via `forcing.call`, so the columns and `X.attrs` feed the
+    arguments.
+  - Constructor parameters (e.g. `lat`, `alpha`) are passed through and stay **fixed**.
+- **`fit(X, y)`** calibrates the free parameters that were not fixed, with
+  `scipy.optimize.least_squares`. Non-finite residuals count as 0.
+  - **ETkit decision:** default bounds are [p0/4, 4·p0] around the published default;
+    `bounds={name: (lo, hi)}` overrides them.
+  - Fitted values go into `params_`; the constructor parameters are left unchanged
+    (scikit-learn convention).
+- **`score`:** R² over the steps where both prediction and observation are finite.
+- **scikit-learn interop:** the classes subclass `BaseEstimator` when sklearn is
+  installed, and override `get_params`/`set_params` because sklearn disallows `**kwargs`
+  constructors. Tested:
+  - `clone`
+  - `GridSearchCV` with `TimeSeriesSplit`: recovers Makkink k = 0.6 on synthetic data.
+  - `permutation_importance`: ranks rs first for Makkink, wind exactly 0.
+  - Caveat from PLAN.md still applies: bucket AET models (phase 3) carry state, so use
+    blocked permutation for them.
+- **Not done:** `Pipeline` (PET → bucket AET) waits for phase 3. `inspection.elasticity`
+  is phase 6.

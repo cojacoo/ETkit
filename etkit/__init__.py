@@ -49,5 +49,7 @@ from .rad_utils import (
 )
 from . import aet, forcing
 from .aet import szilagyi, szilagyi_jozsa
+from . import registry
+from .estimators import PET, AET
 from .version import __version__
 from .utils import show_versions
