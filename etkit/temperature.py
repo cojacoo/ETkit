@@ -2,8 +2,8 @@
 
 """
 
-from numpy import exp, pi, asarray, newaxis
-from pandas import date_range
+from numpy import exp, pi, asarray, newaxis, where
+from pandas import Series, date_range
 from xarray import DataArray
 
 from .meteo_utils import daylight_hours, calc_ea, calc_es, calc_e0
@@ -386,3 +386,72 @@ def linacre(tmean, elevation, lat, tdew=None, tmax=None, tmin=None, clip_zero=Tr
     pet = (500 * tm / (100 - lat_deg) + 15 * (tmean - tdew)) / (80 - tmean)
     pet = clip_zeros(pet, clip_zero)
     return pet_out(tmean, pet, "Linacre")
+
+
+def thornthwaite(tmean, lat, heat_index=None, clip_zero=True):
+    """Potential evapotranspiration calculated according to
+    :cite:t:`thornthwaite_approach_1948`.
+
+    Parameters
+    ----------
+    tmean: pandas.Series
+        average daily (or monthly) temperature [°C].
+    lat: float
+        the site latitude [rad].
+    heat_index: float, optional
+        annual heat index I [-]. If None, I is computed from the monthly
+        climatology of the whole input record (the "normal" temperatures
+        of the original method).
+    clip_zero: bool, optional
+        if True, replace all negative values with 0.
+
+    Returns
+    -------
+    pandas.Series containing the calculated potential evapotranspiration
+    [mm d-1], at the resolution of the input index. The monthly total is
+    spread evenly over the days of the month.
+
+    Examples
+    --------
+    >>> pet_th = thornthwaite(tmean, lat)
+
+    Notes
+    -----
+    Monthly PET [mm month-1] after :cite:t:`thornthwaite_approach_1948`:
+
+    .. math:: PET = 16 \\frac{L}{12} \\frac{N}{30}
+        \\left(\\frac{10 T}{I}\\right)^a, \\quad
+        I = \\sum_{m=1}^{12} \\left(\\frac{T_m}{5}\\right)^{1.514}
+
+    .. math:: a = 6.75 \\cdot 10^{-7} I^3 - 7.71 \\cdot 10^{-5} I^2
+        + 1.792 \\cdot 10^{-2} I + 0.49239
+
+    with L the mean daylight hours of the month and N the number of days.
+    For T >= 26.5 °C the unadjusted PET follows :cite:t:`willmott_climatology_1985`,
+    :math:`-415.85 + 32.24 T - 0.43 T^2`. PET is 0 for T <= 0 °C.
+    Only pandas.Series input is supported.
+
+    """
+    if not isinstance(tmean, Series):
+        raise TypeError("thornthwaite supports pandas.Series input only.")
+    index = get_index(tmean)
+    tm = tmean.resample("MS").mean()
+    tpos = tm.clip(lower=0)
+    if heat_index is None:
+        heat_index = ((tpos.groupby(tpos.index.month).mean() / 5) ** 1.514).sum()
+    i = heat_index
+    a = 6.75e-7 * i**3 - 7.71e-5 * i**2 + 1.792e-2 * i + 0.49239
+
+    days = date_range(tm.index[0], tm.index[-1] + tm.index.freq, freq="D",
+                      inclusive="left")
+    dl = Series(asarray(daylight_hours(days, lat)), index=days).resample("MS").mean()
+    ndays = tm.index.days_in_month
+    pet_u = where(tpos < 26.5, 16 * (10 * tpos / i) ** a,
+                  -415.85 + 32.24 * tpos - 0.43 * tpos**2)
+    pet_m = Series(pet_u * dl.values / 12 * ndays / 30, index=tm.index)
+    pet_m = pet_m.where(tm > 0, 0.0).where(tm.notna())
+
+    pet_d = pet_m / ndays  # mm d-1
+    pet = pet_d.reindex(index, method="ffill").where(tmean.notna())
+    pet = clip_zeros(pet, clip_zero)
+    return pet_out(tmean, pet, "Thornthwaite")

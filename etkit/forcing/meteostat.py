@@ -1,0 +1,38 @@
+"""Convert Meteostat daily data (https://meteostat.net) to the ETkit schema.
+
+Adapted from the course module ``dwd.py`` (C. Jackisch, v0.6, 2026). Fetch the
+data with the ``meteostat`` package yourself; this module only standardises it.
+"""
+
+import pandas as pd
+
+from .standard import site_attrs, wind_2m
+
+
+def from_meteostat(df, lat_deg, elevation, lon=None, wind_height=10.0):
+    """Standardise a Meteostat daily DataFrame.
+
+    Meteostat units: temperature °C, ``wspd`` km/h at ``wind_height`` (10 m
+    for most SYNOP stations), ``rhum`` %, ``pres`` hPa, ``tsun`` min, ``prcp`` mm.
+
+    Missing wind stays NaN (the course code filled it with 2 m/s).
+    """
+    conv = {
+        "temp": ("tmean", 1.0),
+        "tmax": ("tmax", 1.0),
+        "tmin": ("tmin", 1.0),
+        "rhum": ("rh", 1.0),
+        "pres": ("pressure", 0.1),
+        "wspd": ("wind", 1 / 3.6),
+        "tsun": ("n", 1 / 60),
+        "prcp": ("precip", 1.0),
+    }
+    out = pd.DataFrame({std: df[col] * f for col, (std, f) in conv.items()
+                        if col in df}, index=pd.DatetimeIndex(df.index))
+    if "wind" in out:
+        out["wind"] = wind_2m(out["wind"], wind_height)
+    if "tmean" not in out and {"tmax", "tmin"} <= set(out):
+        out["tmean"] = (out["tmax"] + out["tmin"]) / 2
+    out.attrs = site_attrs(lat_deg, lon, elevation, wind_height=wind_height,
+                           source="Meteostat")
+    return out

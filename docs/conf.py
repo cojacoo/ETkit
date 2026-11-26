@@ -95,7 +95,7 @@ sphinxcontrib.bibtex.plugin.register_plugin(
     "sphinxcontrib.bibtex.style.referencing", "author_year_round", MyReferenceStyle
 )
 
-bibtex_bibfiles = ["references.bib", "publications.bib"]
+bibtex_bibfiles = ["references.bib", "publications.bib", "etkit_references.bib"]
 bibtex_reference_style = "author_year_round"
 
 # Add any paths that contain templates here, relative to this directory.

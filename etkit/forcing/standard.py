@@ -1,0 +1,65 @@
+"""Standard forcing schema shared by all data sources.
+
+Column names follow the pyet argument names, so a standardised DataFrame can
+be passed straight to any method with :func:`call`. Site metadata is stored in
+``DataFrame.attrs``.
+"""
+
+import inspect
+
+from numpy import deg2rad, log
+
+COLUMNS = {
+    "tmean": "mean air temperature [°C]",
+    "tmax": "maximum air temperature [°C]",
+    "tmin": "minimum air temperature [°C]",
+    "rh": "mean relative humidity [%]",
+    "rhmax": "maximum relative humidity [%]",
+    "rhmin": "minimum relative humidity [%]",
+    "ea": "actual vapour pressure [kPa]",
+    "wind": "wind speed at 2 m [m s-1]",
+    "rs": "incoming solar radiation [MJ m-2 d-1]",
+    "n": "sunshine duration [h]",
+    "pressure": "air pressure [kPa]",
+    "precip": "precipitation [mm d-1]",
+}
+
+ATTRS = {
+    "lat": "latitude [rad] (pyet convention)",
+    "lat_deg": "latitude [°]",
+    "lon": "longitude [°]",
+    "elevation": "elevation [m a.s.l.]",
+    "wind_height": "original wind measurement height [m]",
+    "source": "data source",
+    "station_id": "station identifier",
+    "name": "station name",
+}
+
+
+def wind_2m(u, z):
+    """Wind speed at 2 m from measurement height z [m], FAO-56 eq. 47
+    (:cite:t:`allen_crop_1998`), for a logarithmic profile over short grass."""
+    return u * 4.87 / log(67.8 * z - 5.42)
+
+
+def site_attrs(lat_deg, lon, elevation, **extra):
+    """Build the standard ``attrs`` dict."""
+    return dict(lat=deg2rad(lat_deg), lat_deg=lat_deg, lon=lon,
+                elevation=elevation, **extra)
+
+
+def call(func, forcing, **kwargs):
+    """Call an ETkit method with the matching columns and attrs of ``forcing``.
+
+    Columns that are entirely NaN are skipped, so a method falls back to its
+    own alternatives (e.g. sunshine duration ``n`` when ``rs`` is missing).
+    Explicit ``kwargs`` take precedence.
+
+    >>> et.forcing.call(et.pm_fao56, df)
+    """
+    params = inspect.signature(func).parameters
+    args = {k: forcing[k] for k in forcing.columns
+            if k in params and forcing[k].notna().any()}
+    args.update({k: v for k, v in forcing.attrs.items() if k in params})
+    args.update(kwargs)
+    return func(**args)

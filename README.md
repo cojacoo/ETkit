@@ -17,7 +17,8 @@ Please cite pyet when you use these methods (see below).
 Development install from this folder:
 
 ```
-pip install -e .
+pip install -e .            # core
+pip install -e .[drought]   # + drought indices (scipy)
 ```
 
 ## Methods
@@ -49,6 +50,39 @@ pip install -e .
 
 $^a$ $T_{max}$ and $T_{min}$ can also be provided. $^b$ $RH_{max}$ and $RH_{min}$ can also be provided. $^c$ If actual vapor pressure is provided, RH is not needed.  $^d$ Input for radiation can be (1) Net radiation, (2) solar radiation or (3) sunshine hours. If (1), then latitude is not needed. If (1, 3) latitude and elevation is needed. $^e$ One must provide either the atmospheric pressure or elevation. $^f$ The PM method can be used to estimate potential crop evapotranspiration, if leaf area index or crop height data is available. $^g$ The effect of $CO_2$ on stomatal resistance can be included using the formulation of Yang et al. 2019.  $^h$ If net radiation is provided, RH and Lat are not needed. $^i$ If method==2, $u_2$, $RH_{min}$ and sunshine hours are required. $^j$ Additional input of $T_{max}$ and $T_{min}$, or $T_{dew}$. $^k$ Input can be $RH$ or actual vapor pressure. $^l$ If method==1, latitude is needed instead of $R_s$. $^m$ $T_{max}$ and $T_{min}$ also needed.
 
+
+### Added in ETkit
+
+| Method | etkit function | Kind | Inputs | Reference |
+|:--|:--|:--|:--|:--|
+| Thornthwaite | `thornthwaite` | PET (monthly, spread to daily) | T, Lat. | Thornthwaite (1948); Willmott et al. (1985) for T ≥ 26.5 °C |
+| Szilagyi-Jozsa | `szilagyi_jozsa` | ETact, complementary relationship | T, RH, R, u2 (optional), Lat., El. | Szilagyi & Jozsa (2008) |
+| scPDSI | `indices.compute_scpdsi` | drought index | P, PET | Wells et al. (2004) |
+| SPI | `indices.compute_spi` | drought index | P | McKee et al. (1993) |
+| SPEI | `indices.compute_spei` | drought index | P, PET | Vicente-Serrano et al. (2010) |
+
+`etkit.indices` needs scipy: `pip install -e .[drought]`.
+
+### Forcing data
+
+`etkit.forcing` returns weather data in one schema: pyet argument names as columns, and
+site metadata (latitude, elevation, …) in `DataFrame.attrs`. Any method can then be called
+with `et.forcing.call`:
+
+```python
+import etkit as et
+from etkit.indices import compute_spei
+
+df = et.forcing.dwd.daily("Chemnitz", start="1991-01-01")  # DWD open data, wind converted to 2 m
+eto = et.forcing.call(et.pm_fao56, df)
+eta = et.forcing.call(et.szilagyi_jozsa, df)
+spei3 = compute_spei(df.precip, eto, scale=3)
+```
+
+Sources: DWD Climate Data Center (daily `kl` and `solar`, CC BY 4.0) and Meteostat
+(`et.forcing.from_meteostat`, unit conversion only).
+
+Scientific notes, checks against the course code and known issues are in [docs/science.md](docs/science.md).
 
 ## Examples and documentation
 

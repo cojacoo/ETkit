@@ -8,7 +8,7 @@ from .combination import (
     thom_oliver,
     calculate_all,
 )
-from .temperature import blaney_criddle, haude, hamon, romanenko, linacre
+from .temperature import blaney_criddle, haude, hamon, romanenko, linacre, thornthwaite
 from .radiation import (
     turc,
     jensen_haise,
@@ -47,5 +47,7 @@ from .rad_utils import (
     calc_rad_sol_in,
     calc_rso,
 )
+from . import aet, forcing
+from .aet import szilagyi_jozsa
 from .version import __version__
 from .utils import show_versions

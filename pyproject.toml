@@ -51,6 +51,9 @@ profile = "black"
 testpaths = ["tests"]
 
 [project.optional-dependencies]
+drought = ["scipy"]
+ml = ["scikit-learn"]
+meteostat = ["meteostat"]
 rtd = [
     "sphinx-autodoc-typehints",
     "ipython",
