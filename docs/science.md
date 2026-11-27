@@ -935,3 +935,70 @@ Bias against LE × daily EBC ratio:
   - This is a known limit of thermal methods over tall, rough forest. No tuning was done.
 - **TODO:** verify the DOIs of Mu 2011, Mallick 2014/2015, Norman 1995 and Kustas & Norman 1999
   (written from memory).
+
+## Driver importance and interactions per time scale (notebook 11, 2026-11-27)
+
+### Method (`et.inspection`)
+
+- **`scale_components`:** nested calendar-block means split a series into components that add up
+  to it.
+  - Half-hourly data: diurnal (deviation from the day), day-to-day (deviation from the month), mean
+    seasonal cycle (per calendar month) and anomalies (month − climatology).
+  - Block means are exact projections; an earlier running-mean version leaked between components
+    (a test caught it).
+- **`variance_cascade`:** variance share per component.
+- **`scale_importance`** (model view): remove one driver's component, rerun the model, and take
+  the lost share of the output's variance at that scale, S = Var(y_c − y'_c)/Var(y_c).
+  - Pairs give interactions, I = S_jk − S_j − S_k.
+  - Dependent inputs are kept consistent: tmax/tmin move with tmean, RH from ea and T, sunshine
+    with radiation.
+  - Humidity driver: vapour pressure ea, because RH is mechanically tied to T.
+- **`observed_importance`** (data view): LightGBM per component, trained on the first 2/3 and
+  tested on the last 1/3.
+  - Reported: test R², R² loss under permutation, and pair interactions from joint permutation
+    (same definition as the model view).
+  - SHAP was not used: numba refuses NumPy 2.5 in the course venv.
+  - The seasonal cycle is excluded: it repeats every year, so it is trivially predictable and its
+    drivers are collinear and cannot be told apart.
+- **`seasonal_lags`:** lag of the best correlation between the climatological cycles of ET and
+  each driver.
+
+### Results
+
+- **Chemnitz, 35 models, model view:**
+  - Each method responds to what is in its formula.
+  - Buckets add precipitation at the slow scales.
+  - CR methods respond strongly to humidity.
+  - In PM and the bucket, T and ea are strongly redundant (I ≈ −0.7 to −1, they act through VPD);
+    radiation × T is synergistic (+0.3).
+- **DE-Tha (spruce, 2021–26) and DE-RuS (crop, 2019–26), half-hourly ET, data view:**
+  - **Variance of ET:** diurnal 72–74 %, day-to-day ≈ 6 %, seasonal cycle 17–18 %, anomalies
+    2–3 %. Radiation has the same profile (80 % diurnal); T and ea vary mostly seasonally; SWC
+    seasonally and in the anomalies.
+  - **Test R²:** diurnal 0.62 (Tha) / 0.80 (RuS), day-to-day 0.28 / 0.54. Anomalies are not
+    predictable (R² < 0), as 5–7 years are too short.
+  - **Information:** radiation carries almost all of it at the diurnal and day-to-day scales. T
+    and humidity add little beyond radiation. Interaction T × radiation +0.24 at the crop site
+    (diurnal).
+  - **Timing:** the ET seasonal cycle lags radiation by 12 (Tha) / 4 (RuS) days and leads T by
+    17/28 and ea by 28/42 days. SWC is anti-correlated (r = −0.72/−0.85 at lag 0).
+  - **Correlation with the tower:** rises with the averaging window (half-hour → season) for PT
+    and STIC (≈ 0.8 → 0.95); KGE does not, because biases remain.
+- **Interpretation:**
+  - At the fast scales ET is radiation-limited and the models' temperature sensitivity is
+    largely borrowed from radiation.
+  - The seasonal cycle follows the sun (and phenology at the crop site).
+  - Information beyond radiation sits in the slow components (soil water, vegetation state),
+    which these short records cannot resolve statistically.
+
+### Other
+
+- `forcing.icos.fluxnet_hh` reads the FLUXNET HH product (DE-RuS: LE_CORR, GPP_NT_VUT_REF,
+  SWC_F_MDS_1–5).
+  - Coordinates of DE-RuS (50.86591 N, 6.44714 E, 103 m) were written from memory.
+    **TODO:** check them against the ICOS station page.
+- TSEB-PT: z/L clipped to [−2, 1] (Businger-Dyer range); without the clip, ln_m < 0 in strongly
+  unstable air over the rough canopy.
+- **Notebook execution:** the earlier "hangs" of notebook 11 (up to 70 min) were lost kernel
+  replies in nbconvert, with kernel and client both idle, not computation. The notebook runs in
+  about 2 min. Always execute with `--ExecutePreprocessor.timeout=300`.

@@ -194,9 +194,9 @@ interactive plotly figures and exercises:
 | 08 | crop coefficients, dual Kc with irrigation and water stress |
 | 09 | PET from a climate projection: which methods are possible |
 | 10 | reproducing the pyet paper (benchmark, Europe grid, hindcast, projections) |
-| 11 | all ETkit methods at a DWD station; evaluation at daily and annual scale and their integration; driver importance; ICOS DE-Tha |
+| 11 | all ETkit methods at a DWD station; evaluation at daily and annual scale and their integration; driver importance; ICOS DE-Tha; driver importance and interactions per time scale for all models; scale transition from half-hours to seasons at ICOS DE-Tha and DE-RuS |
 | 12 | drought indices and the ET model inside them: SPEI/scPDSI with 9 PET methods (DWD Dresden-Klotzsche 1991–2026), Palmer's internal ET and storage, ESI; checked against measured soil water and eddy-covariance ET at ICOS DE-Tha |
-| 13 | ET from vegetation physiology at ICOS DE-Tha: PT-JPL, PT-JPL-SM and the optimality model of Tan et al. (2023), fAPAR from PAR sensors, calibrated vs uncalibrated at daily/weekly/monthly scale |
+| 13 | ET from vegetation physiology and surface temperature at ICOS DE-Tha: PT-JPL, PT-JPL-SM, MOD16, Tan et al. (2023), STIC, TSEB-PT; fAPAR from PAR sensors, half-hourly models aggregated, calibrated vs uncalibrated |
 
 Sources (readable jupytext scripts) and the build command are in `docs/examples/src`.
 

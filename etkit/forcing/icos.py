@@ -213,3 +213,41 @@ def etc_l2_hh(fluxes, meteo, lat_deg, lon, elevation, wind_height=None):
     df.attrs = site_attrs(lat_deg, lon, elevation, wind_height=wind_height,
                           source=f"ICOS ETC L2 interim half-hourly ({fluxes}, {meteo})")
     return df
+
+
+_HH = {  # FLUXNET name -> (ETkit name, factor); rates in ETkit daily units (W m-2 x 0.0864)
+    "TA_F": ("tmean", 1), "RH": ("rh", 1), "SW_IN_F": ("rs", 0.0864), "NETRAD": ("rn", 0.0864),
+    "G_F_MDS": ("g", 0.0864), "PA_F": ("pressure", 1), "P_F": ("precip", 1), "WS_F": ("wind", 1),
+    "LW_IN_F": ("lw_in", 1), "LW_OUT": ("lw_out", 1), "PPFD_IN": ("ppfd", 0.0864), "CO2_F_MDS": ("co2", 1),
+    "USTAR": ("ustar", 1), "LE_F_MDS": ("le", 1), "LE_CORR": ("le_corr", 1), "H_F_MDS": ("h", 1),
+    "GPP_NT_VUT_REF": ("gpp", 1), "LE_F_MDS_QC": ("le_qc", 1),
+}
+
+
+def fluxnet_hh(path, lat_deg, lon, elevation, wind_height=None):
+    """Half-hourly forcing and fluxes from a FLUXNET-format HH file (e.g. ICOS FLUXNET product).
+
+    Same column names and units as :func:`etc_l2_hh` (rates in ETkit daily units;
+    precip per half-hour), plus ``le_corr`` (energy-balance corrected LE),
+    ``et_obs_ebc`` from it, ``gpp`` [µmol m-2 s-1, night-time partitioning],
+    ``le_qc`` (0 measured, 1–3 gap-filled), ``ustar`` and ``swc_level1…`` from
+    SWC_F_MDS_1…. Relative humidity is filled from TA_F and VPD_F where RH is
+    missing; ``tsurf`` from the longwave radiometers (ε = 0.98).
+    """
+    want = set(_HH) | {"TIMESTAMP_START", "VPD_F"} | {f"SWC_F_MDS_{i}" for i in range(1, 7)}
+    raw = _hh_index(_read_nested(path, want))
+    df = pd.DataFrame({std: raw[c] * f for c, (std, f) in _HH.items() if c in raw}, index=raw.index)
+    es = 0.6108 * np.exp(17.27 * raw["TA_F"] / (raw["TA_F"] + 237.3))
+    rh_vpd = (100 * (1 - raw["VPD_F"] / 10 / es)).clip(1, 100)
+    df["rh"] = df["rh"].fillna(rh_vpd) if "rh" in df else rh_vpd
+    for c in sorted(c for c in raw if c.startswith("SWC_F_MDS_")):
+        df[f"swc_level{c.rsplit('_', 1)[1]}"] = raw[c]
+    if {"lw_out", "lw_in"} <= set(df):
+        from ..aet.thermal import surface_temperature
+        df["tsurf"] = surface_temperature(df["lw_out"], df["lw_in"])
+    df["et_obs"] = df["le"] * 0.0864 / LAMBDA
+    if "le_corr" in df:
+        df["et_obs_ebc"] = df["le_corr"] * 0.0864 / LAMBDA
+    df = df.asfreq("30min")
+    df.attrs = site_attrs(lat_deg, lon, elevation, wind_height=wind_height, source=f"FLUXNET HH {path}")
+    return df

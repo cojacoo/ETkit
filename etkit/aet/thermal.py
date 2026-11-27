@@ -110,6 +110,7 @@ def stic(tsurf, tmean, rh, rn, g=0.0, alpha=1.26, closure="2015", pressure=None,
 
 def _psi(zeta):
     """Businger-Dyer stability functions (momentum, heat) for ζ = z/L."""
+    zeta = np.clip(zeta, -2, 1)       # usual validity range; beyond it the log profile breaks down
     x = (1 - 16 * np.minimum(zeta, 0)) ** 0.25
     psi_m = np.where(zeta < 0, 2 * np.log((1 + x) / 2) + np.log((1 + x**2) / 2) - 2 * np.arctan(x) + np.pi / 2,
                      -5 * np.minimum(zeta, 1))

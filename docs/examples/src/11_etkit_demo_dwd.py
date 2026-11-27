@@ -46,6 +46,10 @@ BUCKET_METHODS = ["hbv", "vic", "gr4j", "lascam", "xinanjiang", "ihm"]   # MARRM
 CR_METHODS = ["szilagyi", "szilagyi_jozsa", "brutsaert_stricker", "granger_gray", "morton_crae"]   # monthly methods
 BUCKET_PET = "pm_fao56"              # the PET that drives the bucket models
 
+# --- driver importance (sections 11 and 13) -----------------------------------------------
+DRIVERS = ["tmean", "rs", "ea", "wind", "precip"]   # ea = vapour pressure: humidity independent of temperature
+INTERACTION_MODELS = ["pm_fao56", "priestley_taylor", "hargreaves", "lascam"]   # pairwise interactions for these
+
 # %% [markdown]
 # ## 2 Data
 #
@@ -418,37 +422,114 @@ ranking.round(2)
 # - The combined score (mean of daily and annual KGE, calibrated, test years) is one simple way to
 #   rank. Change it, e.g. weight the annual scale higher for water-balance studies.
 #
-# ## 11 Which drivers matter?
+# ## 11 Which drivers matter, at which time scale? (model view)
 #
-# **Elasticity:** the % change of mean ET per 1 % change of a driver (temperatures: % per K).
-# **Permutation importance:** how much the daily KGE drops when one driver is shuffled. For the
-# bucket model, whole years are shuffled (`block="Y"`), so the seasonal sequence stays intact.
+# Two different questions are easily mixed up:
+# 1. **Model view:** which input moves a model's output? This depends on the model's equations,
+#    e.g. Penman-Monteith reacts to wind because wind is in the formula.
+# 2. **Data view:** which variable carries information about the *real* ET? Only measurements can
+#    answer that (section 13, eddy covariance).
+#
+# Both are asked per **time scale**. Every series is split into components that add up to it:
+# day-to-day fluctuations (deviation from the monthly mean), the mean seasonal cycle (mean of each
+# calendar month), and anomalies (wet or hot months, differences between years):
 
 # %%
-DRIVERS = ["tmean", "rs", "rh", "wind", "pressure", "precip"]
-show = [m for m in ["pm_fao56", "penman", "priestley_taylor", "makkink", "hargreaves", "oudin", "haude"] if m in pet_names]
-best_bucket = et.Pipeline(et.PET(BUCKET_PET), et.AET("lascam")).fit(X.loc[cal], ref[REFERENCE_AET].loc[cal])
-el = pd.DataFrame({m: et.inspection.elasticity(et.PET(m), X, DRIVERS) for m in show}).T
-el.loc["lascam bucket (calibrated)"] = et.inspection.elasticity(best_bucket, X, DRIVERS)
-el.loc["szilagyi (CR, monthly)"] = et.inspection.elasticity(et.AET("szilagyi"), Xm, DRIVERS)
-fig = px.imshow(el.round(2), text_auto=True, color_continuous_scale="RdBu_r", zmin=-1.7, zmax=1.7, aspect="auto",
-                labels={"color": "elasticity"}, title="Elasticity of mean ET (T: per K)")
+Xi = X.copy()
+Xi["ea"] = full.ea.loc[X.index].interpolate(limit=5)          # vapour pressure [kPa]
+Xi.attrs = site
+example = et.inspection.scale_components(pet["pm_fao56"])
+fig = px.line(example.loc["2018"], facet_row="variable", height=550, labels={"value": "mm/d", "index": ""},
+              title="pm_fao56 PET in 2018, split into time-scale components (they add up to the PET)")
+fig.update_yaxes(matches=None)
+fig.for_each_annotation(lambda a: a.update(text=a.text.split("=")[1]))
 fig.show()
-
-# %%
-imp = et.inspection.permutation_importance(best_bucket, X, ref[REFERENCE_AET], block="Y", n_repeats=5,
-                                           columns=["tmean", "tmax", "tmin", "rh", "wind", "rs", "precip"])
-fig = px.bar(imp.reset_index(names="driver"), x="importance_mean", y="driver", error_x="importance_std",
-             orientation="h", labels={"importance_mean": "KGE drop when shuffled"},
-             title="Permutation importance, calibrated lascam bucket (evap_19) vs AMBAV")
-fig.update_layout(yaxis=dict(categoryorder="total ascending"))
+cascade = pd.DataFrame({name: et.inspection.variance_cascade(s) for name, s in
+                        {"PET pm_fao56": pet["pm_fao56"], f"AET AMBAV ({REFERENCE_AET})": ref[REFERENCE_AET],
+                         **{f"driver {d}": Xi[d] for d in DRIVERS}}.items()}).T
+fig = px.bar(cascade, orientation="h", labels={"value": "share of variance", "index": ""},
+             title="Where does the variance sit? (daily data)")
 fig.show()
 
 # %% [markdown]
-# **What to look for:** PET methods react negatively to humidity (smaller vapour pressure deficit);
-# the CR method reacts *positively*: moist air signals a wet landscape, the core of the
-# complementary relationship. The bucket adds sensitivity to precipitation (water limitation).
+# **Importance by removal.** For each model, driver and time scale we remove that component from the
+# driver (e.g. its day-to-day fluctuations, or its seasonal cycle), run the model again and ask which
+# share of the output's variance *at that scale* is lost:
 #
+# S = Var(y − y_without) / Var(y), computed on the same component of the output.
+#
+# 0 means the driver's variability at this scale does not matter, 1 that it explains all of it
+# (values > 1 occur when removing a driver creates new, compensating variability). Dependent
+# inputs are kept consistent: tmax and tmin move with tmean, RH follows from ea and T, sunshine
+# follows radiation. All models of the earlier sections take part: PET methods, buckets
+# (driven by `BUCKET_PET`) and the monthly CR methods (no day-to-day level).
+
+# %%
+base_d, base_m = Xi, Xi.resample("MS").mean()
+base_m.attrs = site
+
+def consistent(Xa, base):
+    """Keep dependent inputs consistent after one driver was changed."""
+    Xa = Xa.copy()
+    dt = Xa.tmean - base.tmean
+    Xa["tmax"], Xa["tmin"] = base.tmax + dt, base.tmin + dt
+    Xa["rh"] = (100 * Xa.ea / et.calc_e0(Xa.tmean)).clip(1, 100)
+    Xa["n"] = (base.n * Xa.rs / base.rs).where(base.rs > 0, base.n)
+    Xa.attrs = base.attrs
+    return Xa
+
+def on(base, est):
+    return lambda Xa: est.predict(consistent(Xa, base))
+
+all_models = {**{(m, "PET"): on(base_d, et.PET(m)) for m in pet_names},
+              **{(m, "AET bucket"): on(base_d, et.Pipeline(et.PET(BUCKET_PET), et.AET(m))) for m in BUCKET_METHODS},
+              **{(m, "AET CR (monthly)"): on(base_m, et.AET(m)) for m in CR_METHODS}}
+importance = pd.concat({key: et.inspection.scale_importance(f, base_m if "CR" in key[1] else base_d, DRIVERS,
+                                                            windows=() if "CR" in key[1] else ("M",))
+                        for key, f in all_models.items()}, names=["model", "kind", "driver"])
+imp_long = importance.reset_index().melt(id_vars=["model", "kind", "driver"], var_name="time scale", value_name="S")
+imp_long["model"] = imp_long.model + " (" + imp_long.kind + ")"
+fig = px.density_heatmap(imp_long, x="driver", y="model", z="S", facet_col="time scale", histfunc="avg",
+                         color_continuous_scale="Blues", range_color=(0, 1), height=1000, text_auto=".2f",
+                         category_orders={"driver": DRIVERS, "time scale": ["day-to-day", "seasonal cycle", "anomalies"]},
+                         title="Model view: share of output variance lost when a driver's component is removed")
+fig.for_each_annotation(lambda a: a.update(text=a.text.split("=")[1]))
+fig.update_layout(coloraxis_colorbar_title="S")
+fig.show()
+
+# %% [markdown]
+# **What to look for**
+# - Each method responds to what is in its formula: Hargreaves, Oudin, Thornthwaite only to
+#   temperature, Makkink and Priestley-Taylor mostly to radiation, the combination methods to
+#   temperature, radiation and (less) wind.
+# - The buckets add **precipitation**, and only at the slow scales (anomalies): soil water integrates rain.
+# - The CR methods react strongly to humidity: moist air signals a wet landscape.
+# - Temperature dominates many rows at every scale. Section 13 asks whether real ET agrees.
+#
+# **Interactions.** Removing two drivers together: I = S(both) − S(first) − S(second).
+# I < 0: the pair is redundant (they act through the same mechanism, e.g. T and ea through the
+# vapour pressure deficit); I > 0: synergy (the effect of one depends on the other).
+
+# %%
+inter = {}
+for m in INTERACTION_MODELS:
+    key = next(k for k in all_models if k[0] == m)
+    _, inter[m] = et.inspection.scale_importance(all_models[key], base_d, DRIVERS, interactions=True)
+scales = ["day-to-day", "seasonal cycle"]
+arr = np.stack([[inter[m][c].values for c in scales] for m in INTERACTION_MODELS])     # model, scale, d, d
+fig = px.imshow(arr.reshape(-1, len(DRIVERS), len(DRIVERS)), facet_col=0, facet_col_wrap=len(scales),
+                x=DRIVERS, y=DRIVERS, color_continuous_scale="RdBu", zmin=-1, zmax=1, text_auto=".2f",
+                height=320 * len(INTERACTION_MODELS), title="Pairwise interaction I (blue: synergy, red: redundancy)")
+labels = [f"{m}, {c}" for m in INTERACTION_MODELS for c in scales]
+fig.for_each_annotation(lambda a: a.update(text=labels[int(a.text.split("=")[1])]))
+fig.show()
+
+# %% [markdown]
+# **What to look for:** temperature and vapour pressure are strongly redundant in Penman-Monteith
+# and the bucket: removing either one already destroys the vapour pressure deficit. Radiation and
+# temperature are synergistic: warm *and* sunny days evaporate more than the sum of both effects.
+
+# %% [markdown]
 # ## 12 Explorer: one method, any scale (live kernel)
 #
 # Pick a method and a time scale; the plot compares it with the AMBAV reference.
@@ -543,6 +624,175 @@ if HAVE_ICOS:
                  title="DE-Tha, test years 2024–26 (calibrated on 2021–23); monthly CR methods have no daily score")
     fig.show()
     display(icos_scores.round(2))
+
+# %% [markdown]
+# ### 13.2 From half-hours to seasons: the scale transition at two towers (data view)
+#
+# ET happens in the diurnal course: driven by the sun, limited by stomata and soil water. Daily
+# sums, weeks, months and seasons are averages of that process. Which drivers still matter after
+# averaging? Two ICOS stations, half-hourly, measured:
+#
+# | station | surface | data product |
+# |:--|:--|:--|
+# | DE-Tha (Tharandt) | spruce forest, 28 m, tower 42 m | ETC L2 interim (above) |
+# | DE-RuS (Selhausen, near Jülich) | crop rotation | FLUXNET HH product: gap-filled, LE_CORR (energy balance closed) |
+#
+# Data citations (CC BY 4.0): ICOS RI et al. (2026), ETC L2 interim, https://doi.org/10.18160/JX1S-VXZQ;
+# DE-RuS FLUXNET HH v1.3 and METEOSENS interim files from the ICOS Carbon Portal
+# (https://hdl.handle.net/11676/Lq3pJflCf5HZs-gm-b-W03q9).
+
+# %%
+RUS = DATA / "ICOSETC_DE-RuS_FLUXNET_FLUXMET_HH_2019-2026_v1.3_r1.zip"
+TOWER_DRIVERS = DRIVERS + ["swc"]                 # the towers also measure soil water content
+towers = {}
+if HAVE_ICOS:
+    hh = et.forcing.icos.etc_l2_hh(FLX, MET, 50.962597, 13.565333, 388.0, wind_height=42.0).loc["2021":"2026-08"]
+    hh["et"] = hh.et_obs * tha.ebc_ratio.reindex(hh.index, method="ffill")   # daily closure ratio, Bowen ratio kept
+    towers["DE-Tha (spruce)"] = hh
+if RUS.exists():
+    hh = et.forcing.icos.fluxnet_hh(RUS, 50.86591, 6.44714, 103.0).loc["2019":"2026-08"]
+    hh["et"] = hh.et_obs_ebc
+    towers["DE-RuS (crop)"] = hh
+for name, hh in towers.items():
+    hh["swc"] = hh.filter(like="swc_level").iloc[:, :4].mean(axis=1)            # upper four levels
+    hh["ea"] = et.calc_e0(hh.tmean) * hh.rh / 100
+    print(f"{name}: {hh.index[0].date()} to {hh.index[-1].date()}, half-hours with ET: {hh.et.notna().sum()}")
+
+# %% [markdown]
+# **1. Where does the variance sit?** Same decomposition as in section 11, with one more component:
+# "diurnal" (deviation from the daily mean). Each step is an average over a calendar block, the
+# same operation that turns half-hours into daily sums and days into monthly sums.
+
+# %%
+casc = []
+for name, hh in towers.items():
+    for v in ["et"] + TOWER_DRIVERS:
+        casc.append(et.inspection.variance_cascade(hh[v], ("D", "M")).rename(f"{name}: {'ET (measured)' if v == 'et' else v}"))
+casc = pd.DataFrame(casc)
+fig = px.bar(casc, orientation="h", height=650, labels={"value": "share of variance", "index": ""},
+             title="Variance by time scale, half-hourly data")
+fig.update_layout(yaxis=dict(autorange="reversed"))
+fig.show()
+
+# %% [markdown]
+# **What to look for:** about three quarters of ET's variance is diurnal, and only radiation has the
+# same profile. Temperature and humidity vary mostly with the season, soil water with the season and
+# between years. Averaging to days removes the diurnal part, averaging to months the day-to-day part:
+# what is left are the slow components, where radiation, temperature and soil water vary together.
+#
+# **2. Skill against aggregation.** Models run on half-hours, compared with the tower at growing
+# averaging windows.
+
+# %%
+WINDOWS = ["30min", "1D", "7D", "MS", "QS-DEC"]   # half-hour, day, week, month, season (DJF, MAM, ...)
+skill = []
+for name, hh in towers.items():
+    sims = {"priestley_taylor (PET)": et.priestley_taylor(hh.tmean, rn=hh.rn, g=hh.g, pressure=hh.pressure, clip_zero=False),
+            "stic (thermal AET)": et.aet.stic(hh.tsurf, hh.tmean, hh.rh, hh.rn, g=hh.g, pressure=hh.pressure)}
+    for m, sim in sims.items():
+        for w in WINDOWS:
+            b = pd.concat([sim, hh.et], axis=1).dropna()
+            b = b if w == "30min" else b.resample(w).mean().dropna()
+            skill.append(dict(site=name, model=m, window=w, r=b.corr().iloc[0, 1],
+                              KGE=et.inspection.kge(b.iloc[:, 1], b.iloc[:, 0])))
+skill = pd.DataFrame(skill)
+fig = px.line(skill, x="window", y="r", color="model", line_dash="site", markers=True,
+              category_orders={"window": WINDOWS}, title="Correlation with measured ET vs averaging window")
+fig.show()
+
+# %% [markdown]
+# Correlation rises with averaging: random errors of tower and model average out, and the slow
+# components, which every radiation-based model gets right, take over. KGE (hover in `skill`) does not
+# rise the same way: biases stay at every scale.
+#
+# **3. Which variables carry information about the measured ET, per scale?** A gradient-boosting
+# model learns ET_c from the drivers' components (first two thirds of the record) and is tested on the
+# last third. Importance: drop in test R² when a driver is shuffled, shown as share of the sum.
+# The same lens is applied to the Priestley-Taylor *output*: a model that only knows radiation must
+# show only radiation; differences to the measurement show what the model misses.
+
+# %%
+rows, test_r2, obs_inter = [], {}, {}
+for name, hh in towers.items():
+    targets = {"measured ET": hh.et,
+               "priestley_taylor": et.priestley_taylor(hh.tmean, rn=hh.rn, g=hh.g, pressure=hh.pressure, clip_zero=False)}
+    for t, y in targets.items():
+        res = et.inspection.observed_importance(y, hh, TOWER_DRIVERS, windows=("D", "M"), interactions=(t == "measured ET"))
+        test_r2[(name, t)] = res["r2"]
+        if res["interactions"]:
+            obs_inter[name] = res["interactions"]
+        share = res["importance"].clip(lower=0)
+        share = share / share.sum()
+        rows.append(share.reset_index(names="driver").melt(id_vars="driver", var_name="time scale", value_name="share")
+                    .assign(site=name, target=t))
+obs_imp = pd.concat(rows)
+fig = px.bar(obs_imp, x="share", y="driver", color="target", barmode="group", orientation="h",
+             facet_col="time scale", facet_row="site", height=700,
+             category_orders={"time scale": ["diurnal", "day-to-day", "anomalies"]},
+             title="Information about ET per time scale (share of R² loss)")
+fig.for_each_annotation(lambda a: a.update(text=a.text.split("=")[1]))
+fig.show()
+pd.DataFrame(test_r2).T.round(2).rename_axis(["site", "target"])
+
+# %% [markdown]
+# **What to look for**
+# - Test R² tells how much of a scale is predictable at all. Diurnal and day-to-day ET are; the
+#   anomalies (a few unusual months in 5–7 years) are not, R² < 0. More years would be needed.
+# - **Diurnal and day-to-day:** radiation carries nearly all the information, at both sites.
+#   Temperature and humidity add little *beyond* radiation, even though Penman-Monteith-type models
+#   respond strongly to them (section 11): in the data their fluctuations are largely explained by
+#   radiation already.
+# - Soil water and precipitation appear at the slow scales, if at all.
+#
+# Interactions in the data (diurnal and day-to-day), same definition as in section 11:
+
+# %%
+for name, d in obs_inter.items():
+    arr = np.stack([d[c].values for c in ["diurnal", "day-to-day"] if c in d])
+    fig = px.imshow(arr, facet_col=0, x=TOWER_DRIVERS, y=TOWER_DRIVERS, color_continuous_scale="RdBu", zmin=-0.3, zmax=0.3,
+                    text_auto=".2f", height=380, title=f"{name}: pairwise interaction in the data (blue: synergy)")
+    fig.for_each_annotation(lambda a: a.update(text=["diurnal", "day-to-day"][int(a.text.split("=")[1])]))
+    fig.show()
+
+# %% [markdown]
+# **4. The seasonal cycle: timing instead of attribution.** The seasonal cycles of radiation,
+# temperature, humidity and soil water are nearly collinear, so no statistics can separate them. Their
+# *timing* can: radiation peaks at the solstice, temperature and humidity about a month later. Does
+# measured ET follow the sun or the warmth?
+
+# %%
+clim = []
+for name, hh in towers.items():
+    d = hh.resample("D").mean()
+    lags = et.inspection.seasonal_lags(d.et, d, ["rs", "tmean", "ea", "swc"])
+    print(name, "\n", lags.round(2), "\n")
+    c = d[["et", "rs", "tmean", "ea", "swc"]].groupby(d.index.dayofyear).mean().rolling(31, center=True, min_periods=1).mean()
+    c = (c - c.min()) / (c.max() - c.min())
+    clim.append(c.reset_index(names="day of year").melt(id_vars="day of year").assign(site=name))
+fig = px.line(pd.concat(clim), x="day of year", y="value", color="variable", facet_col="site",
+              labels={"value": "normalised mean seasonal cycle"}, title="Timing of the seasonal cycles")
+fig.for_each_annotation(lambda a: a.update(text=a.text.split("=")[1]))
+fig.show()
+
+# %% [markdown]
+# **What to look for:** a positive lag means ET follows the driver. ET peaks a few days to two
+# weeks after radiation and weeks *before* temperature and humidity: the seasonal cycle of ET is set by
+# the sun (and, at the crop site, by the growing season), not by warmth. Soil water runs against ET:
+# it is lowest when ET is highest, a consequence of ET more than a cause.
+#
+# ### 13.3 Synthesis: what matters for what?
+#
+# | time scale | share of ET variance | carries the information | what a model needs |
+# |:--|:--|:--|:--|
+# | diurnal (half-hours) | ~3/4 | radiation (interactions with T at the crop site) | radiation; stomatal limits at noon |
+# | day-to-day (days–weeks) | ~6 % | radiation | radiation; humidity/T only through VPD, partly redundant |
+# | seasonal cycle | ~1/5 | timing follows radiation (and phenology) | radiation and the vegetation's seasonality |
+# | anomalies (months, years) | 2–3 % | not predictable from 5–7 years here | soil water memory (buckets), longer records |
+#
+# For *PET* every method gets the seasonal cycle and most of the day-to-day signal right if it uses
+# radiation; temperature-only methods borrow radiation's signal through temperature, which works on
+# average and fails in anomalous seasons. For *actual ET* the information beyond radiation sits in the
+# slow scales: soil water and vegetation state, which only longer records or a water balance resolve.
 
 # %% [markdown]
 # ## Summary and exercises

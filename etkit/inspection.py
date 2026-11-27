@@ -129,3 +129,181 @@ def _assemble(groups, labels, vals):
     for g, v in zip(labels, vals):
         out[groups == g] = v
     return out
+
+
+# ---------------------------------------------------------------------------
+# Time-scale resolved importance and interactions
+# ---------------------------------------------------------------------------
+
+BOUNDS = {"precip": (0, None), "rs": (0, None), "wind": (0, None), "ppfd": (0, None), "n": (0, None),
+          "rh": (1, 100), "fapar": (0, 1), "ea": (0.01, None), "swc": (0, None)}
+
+
+def scale_components(x, windows=("M",)):
+    """Split a series into time-scale components that add up to ``x``.
+
+    Nested calendar-block means (pandas period aliases, increasing: "D" day,
+    "W" week, "M" month) separate the fast components: the deviation from
+    the block mean is the component below that block. The slowest block
+    means are split into the mean seasonal cycle (mean per calendar month)
+    and the remaining anomalies (unusual months, differences between years).
+    Block means are exact projections, so removing a component from a series
+    and decomposing it again leaves that component at zero.
+
+    - daily data, ``("M",)``: "day-to-day" (within the month), "seasonal cycle", "anomalies";
+    - half-hourly data, ``("D", "M")``: adds "diurnal" (within the day);
+    - monthly data, ``()``: "seasonal cycle", "anomalies".
+    """
+    x = pd.Series(x, dtype=float)
+    names = {"D": "diurnal", "W": "within-week", "M": "day-to-day"}
+    out, prev = {}, x
+    for w in windows:
+        m = prev.groupby(prev.index.to_period(w)).transform("mean")
+        out[names.get(w, f"< {w}")] = prev - m
+        prev = m
+    clim = prev.groupby(prev.index.month).transform("mean")
+    out["seasonal cycle"] = clim
+    out["anomalies"] = prev - clim
+    return pd.DataFrame(out)
+
+
+def variance_cascade(x, windows=("M",)):
+    """Share of the variance of ``x`` in each time-scale component (:func:`scale_components`)."""
+    c = scale_components(x, windows).dropna()
+    return (c.var() / c.sum(axis=1).var()).rename("variance share")
+
+
+def _ablate(X, cols, component, windows):
+    Xa = X.copy()
+    for c in cols:
+        new = X[c] - scale_components(X[c], windows)[component]
+        lo, hi = BOUNDS.get(c, (None, None))
+        Xa[c] = new.clip(lo, hi)
+    Xa.attrs = X.attrs
+    return Xa
+
+
+def scale_importance(model, X, drivers, windows=("M",), interactions=False):
+    """Which driver variability drives the model output at which time scale?
+
+    For every driver and every time-scale component (:func:`scale_components`),
+    the driver's component is removed (e.g. its day-to-day fluctuations, or its
+    seasonal cycle) and the model is run again. Importance is the share of
+    the output's variance at that scale that is lost:
+
+    S = Var(y_c − y'_c) / Var(y_c)
+
+    0: the driver's variability at this scale does not matter; 1: it explains
+    all of it. With ``interactions=True`` pairs are removed together, and
+    I = S_jk − S_j − S_k > 0 means synergy (the pair matters more together),
+    < 0 redundancy or compensation.
+
+    ``model``: an estimator with ``predict`` or a callable ``f(X) -> Series``.
+    Returns a DataFrame (driver × component); with interactions also a dict
+    {component: DataFrame (driver × driver)}.
+    """
+    f = model.predict if hasattr(model, "predict") else model
+    run = lambda Xin: pd.Series(np.asarray(f(Xin), float), index=Xin.index)
+    y = run(X)
+    yc = scale_components(y, windows)
+    comps = list(yc.columns)
+    S, cache = {}, {}
+    for c in comps:
+        for d in drivers:
+            ya = scale_components(run(_ablate(X, [d], c, windows)), windows)[c]
+            var = yc[c].var()
+            S[(d, c)] = (yc[c] - ya).var() / var if var > 1e-12 else np.nan
+    imp = pd.Series(S).unstack()[comps].reindex(drivers)
+    if not interactions:
+        return imp
+    inter = {}
+    for c in comps:
+        m = pd.DataFrame(np.nan, index=drivers, columns=drivers)
+        var = yc[c].var()
+        for i, a in enumerate(drivers):
+            for b in drivers[i + 1:]:
+                if var <= 1e-12:
+                    continue
+                ya = scale_components(run(_ablate(X, [a, b], c, windows)), windows)[c]
+                m.loc[a, b] = m.loc[b, a] = (yc[c] - ya).var() / var - imp.loc[a, c] - imp.loc[b, c]
+        inter[c] = m
+    return imp, inter
+
+
+def observed_importance(y, X, drivers, windows=("M",), test=None, components=None, n_repeats=5,
+                        interactions=True, random_state=0):
+    """Which drivers carry information about *observed* ET at which time scale?
+
+    Model-free counterpart of :func:`scale_importance`. Target and drivers are
+    split into the same time-scale components; for each component a gradient
+    boosting model (lightgbm if installed, else scikit-learn) learns
+    y_c ~ drivers_c on the training period and is scored on the ``test`` period
+    (default: the last third of the record):
+
+    - r2: test R² per component (how predictable that scale is from the drivers),
+    - importance: drop in test R² when a driver is permuted,
+    - interactions: I = drop(j, k permuted together) − drop(j) − drop(k), as in
+      :func:`scale_importance` (< 0: redundant/correlated drivers, > 0: synergy).
+
+    ``components``: default all except "seasonal cycle": the climatological cycle
+    repeats every year, so it is trivially predictable and its drivers (radiation,
+    temperature, ...) are collinear and cannot be told apart from data.
+    """
+    from sklearn.metrics import r2_score
+    try:
+        from lightgbm import LGBMRegressor
+        make = lambda: LGBMRegressor(n_estimators=300, learning_rate=0.05, num_leaves=15,
+                                     min_child_samples=40, subsample=0.8, subsample_freq=1,
+                                     random_state=random_state, verbose=-1)
+    except ImportError:
+        from sklearn.ensemble import HistGradientBoostingRegressor
+        make = lambda: HistGradientBoostingRegressor(max_iter=300, learning_rate=0.05, random_state=random_state)
+    rng = np.random.default_rng(random_state)
+    yc = scale_components(y, windows)
+    Xc = {d: scale_components(X[d], windows) for d in drivers}
+    comps = components or [c for c in yc.columns if c != "seasonal cycle"]
+    idx = pd.Series(y).dropna().index
+    test = test or slice(idx[int(len(idx) * 2 / 3)], None)
+    r2, imp, inter = {}, {}, {}
+    for c in comps:
+        data = pd.DataFrame({d: Xc[d][c] for d in drivers}).assign(_y=yc[c]).dropna()
+        tr, te = data.drop(data.loc[test].index), data.loc[test]
+        if len(tr) < 50 or len(te) < 20:
+            continue
+        mdl = make().fit(tr[drivers], tr["_y"])
+        base = r2_score(te["_y"], mdl.predict(te[drivers]))
+
+        def drop(cols):
+            d = []
+            for _ in range(n_repeats):
+                Xp = te[drivers].copy()
+                Xp[cols] = Xp[cols].to_numpy()[rng.permutation(len(Xp))]
+                d.append(base - r2_score(te["_y"], mdl.predict(Xp)))
+            return np.mean(d)
+        r2[c] = base
+        imp[c] = pd.Series({d: drop([d]) for d in drivers})
+        if interactions:
+            m = pd.DataFrame(np.nan, index=drivers, columns=drivers)
+            for i, a in enumerate(drivers):
+                for b in drivers[i + 1:]:
+                    m.loc[a, b] = m.loc[b, a] = drop([a, b]) - imp[c][a] - imp[c][b]
+            inter[c] = m
+    return dict(r2=pd.Series(r2), importance=pd.DataFrame(imp), interactions=inter)
+
+
+def seasonal_lags(y, X, drivers, max_lag=60):
+    """Timing of the mean seasonal cycle: lag [days] at which each driver's
+    climatological cycle best correlates with that of ``y`` (positive: y lags
+    the driver), and that correlation. Daily data."""
+    def clim(s):
+        s = pd.Series(s, dtype=float).resample("D").mean()
+        c = s.groupby(s.index.dayofyear).mean().reindex(range(1, 367)).interpolate(limit_direction="both")
+        return c.rolling(31, center=True, min_periods=1).mean().to_numpy()
+    cy = clim(y)
+    rows = {}
+    for d in drivers:
+        cx = clim(X[d])
+        r = {lag: np.corrcoef(np.roll(cx, lag), cy)[0, 1] for lag in range(-max_lag, max_lag + 1)}
+        best = max(r, key=lambda k: r[k] if np.isfinite(r[k]) else -9)
+        rows[d] = dict(lag_days=best, r=r[best], r_at_lag0=r[0])
+    return pd.DataFrame(rows).T

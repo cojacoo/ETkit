@@ -9,7 +9,7 @@ Edit a script, then rebuild and execute (with the course venv activated):
 ```
 cd docs/examples
 python src/build.py . 05_example_calibration.py
-jupyter nbconvert --to notebook --execute --inplace 05_example_calibration.ipynb
+jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=300 05_example_calibration.ipynb
 ```
 
 Conventions for all notebooks: plotly figures; one "Your choices" cell with every adjustable

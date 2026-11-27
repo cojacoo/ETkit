@@ -1,5 +1,5 @@
 # %% [markdown]
-# # 13 ET from vegetation physiology: PT-JPL, PT-JPL-SM and an optimality model
+# # 13 ET from vegetation physiology and surface temperature: PT-JPL family, MOD16, optimality, STIC, TSEB
 #
 # The methods so far describe the atmosphere's demand (PET) and reduce it with a soil bucket or a
 # complementary relationship. The models here start from the **vegetation**:
@@ -9,6 +9,11 @@
 # | PT-JPL (Fisher et al. 2008) | Priestley-Taylor ET, split into transpiration, soil evaporation and interception, each reduced by simple constraints (humidity, temperature, green canopy) | fAPAR |
 # | PT-JPL-SM (Purdy et al. 2018) | as PT-JPL, but the soil and plant water constraints come from measured soil water | fAPAR, soil water |
 # | Tan et al. (2023) | stomata trade carbon gain against water loss (P model): GPP → canopy conductance → Penman-Monteith transpiration → ET | fAPAR, PPFD, CO2, soil water |
+| PM-JPL / MOD16 (Mu et al. 2011) | Penman-Monteith for wet canopy, transpiration and soil, with biome conductances | fAPAR, T_min, biome class |
+| STIC (Mallick et al. 2014, 2015) | the surface temperature closes the energy balance analytically: no resistance parameters | radiometric surface temperature |
+| TSEB-PT (Norman et al. 1995) | surface temperature split into canopy and soil, two energy balances | surface temperature, LAI, canopy height |
+
+The last two are *instantaneous* models: they run on half-hours (section 6) and are averaged afterwards.
 #
 # All three were built for satellite data. At the ICOS station DE-Tha (spruce forest, Tharandt) we
 # can measure their inputs directly: fAPAR from PAR sensors above and below the canopy, CO2 from the
@@ -37,6 +42,8 @@ CALIBRATION = ("2021-01-01", "2023-12-31")   # PT-JPL's alpha is fitted here, te
 CANOPY_HEIGHT = 28.0      # [m] spruce stand, needed by PT-JPL-SM
 ET_PET = 0.75             # mean ET/PET of the site, sets the soil-water stress in the P model
 FAPAR_SMOOTHING = 15      # [days] running median: a single below-canopy PAR sensor is noisy
+BIOME = "ENF"             # MOD16 parameter set (IGBP class): "ENF" evergreen needleleaf forest
+EMISSIVITY = 0.98         # surface emissivity for the surface temperature from longwave radiation
 
 # %% [markdown]
 # ## 2 Data and fAPAR
@@ -127,11 +134,47 @@ fig.show()
 print(f"T:ET of eq. 8 (clipped to <= 1): mean {tan['T:ET'].mean():.2f}")
 
 # %% [markdown]
+# ## 6 Half-hourly models: MOD16, STIC and TSEB-PT
+#
+# Surface temperature comes from the tower's longwave radiometers,
+# T_s = ((LW_out − (1 − ε) LW_in)/(ε σ))^¼. The models run on every half-hour; ETkit keeps rates in
+# its daily units (mm/d), so the half-hourly output can simply be averaged to days.
+
+# %%
+hh = et.forcing.icos.etc_l2_hh(ICOS_FLUXES, ICOS_METEO, SITE["lat_deg"], SITE["lon"], SITE["elevation"],
+                               wind_height=SITE["wind_height"]).loc[PERIOD[0]:PERIOD[1]]
+hh["tsurf"] = et.aet.surface_temperature(hh.lw_out, hh.lw_in, EMISSIVITY)
+fapar_hh = X.fapar.reindex(hh.index, method="ffill")
+lai_hh = -np.log(1 - fapar_hh.clip(0, 0.99)) / 0.5
+tmin_hh = hh.tmean.resample("D").min().reindex(hh.index, method="ffill")
+half_hourly = {
+    "PM-JPL (MOD16)": et.aet.pm_jpl(hh.tmean, tmin_hh, hh.rh, hh.rn, fapar_hh, g=hh.g, lai=lai_hh, biome=BIOME,
+                                     pressure=hh.pressure),
+    "STIC": et.aet.stic(hh.tsurf, hh.tmean, hh.rh, hh.rn, g=hh.g, pressure=hh.pressure),
+    "TSEB-PT": et.aet.tseb_pt(hh.tsurf, hh.tmean, hh.rh, hh.wind, hh.rn, lai_hh.to_numpy(), CANOPY_HEIGHT,
+                              SITE["wind_height"], pressure=hh.pressure),
+}
+complete = lambda s: s.resample("D").mean().where(s.notna().resample("D").sum() >= 44)   # days with >= 44 of 48 half-hours
+daily_from_hh = pd.DataFrame({k: complete(v) for k, v in half_hourly.items()})
+day = "2023-07-10"
+diurnal = pd.DataFrame({k: v.loc[day] for k, v in half_hourly.items()}).assign(
+    **{"tower (LE × daily closure ratio)": hh.et_obs.loc[day] * X.ebc_ratio.loc[day]})
+fig = px.line(diurnal, labels={"value": "ET rate [mm/d]", "index": ""}, title=f"Diurnal course on {day}")
+fig.show()
+
+# %% [markdown]
+# **What to look for:** all three follow the sun, but the thermal models put almost all available
+# energy into ET at noon. Over this tall, rough forest the surface is only about 1 K warmer than the
+# air, so the sensible heat flux they derive from T_s − T_a is small, and the tower, which closes only
+# ~70 % of the energy balance at noon, cannot confirm the rest. Thermal models need a large
+# surface-air temperature contrast; tall forests are their hardest case.
+#
+# %% [markdown]
 # **What to look for:** for this dense canopy eq. 8 gives T:ET > 1 (fAPAR ≈ 0.88 alone contributes
 # 1.0), so the clip sets ET = T: the empirical partition does not resolve dense forests. The
 # transpiration part, with no site parameter at all, already lands close to the tower.
 #
-# ## 6 Evaluation at three time scales
+# ## 7 Evaluation at three time scales
 #
 # Uncalibrated first, then PT-JPL with its Priestley-Taylor α fitted on the calibration period and
 # tested on the remaining years.
@@ -155,6 +198,7 @@ fitted = {m: et.AET(m, **kw).fit(X.loc[obs.loc[CALIBRATION[0]:CALIBRATION[1]].dr
                                    obs.loc[CALIBRATION[0]:CALIBRATION[1]].dropna())
           for m, kw in [("pt_jpl", {}), ("pt_jpl_sm", dict(canopy_height=CANOPY_HEIGHT))]}
 models = {"PT-JPL": jpl.ET, "PT-JPL-SM": jsm.ET, "Tan et al. 2023 (weekly)": tan.ET,
+          **{f"{k} (half-hourly → daily)": v for k, v in daily_from_hh.items()},
           "pm_fao56 (PET, reference)": et.forcing.call(et.pm_fao56, X)}
 models.update({f"{m}, alpha = {e.params_['alpha']:.2f} (fitted)": pd.Series(e.predict(X), index=X.index)
                for m, e in fitted.items()})
@@ -182,3 +226,5 @@ table.round(2)
 # 3. In `et.aet.pt_jpl`, the wetness factor is RH⁴. The JPL code sets it to ~0 below RH = 0.7. Compute
 #    interception both ways: how much of PT-JPL's bias does this explain?
 # 4. Run the Tan model on daily instead of weekly means. Why does the paper insist on weekly steps?
+# 5. Change `EMISSIVITY` to 0.97 and 0.99. How sensitive are STIC and TSEB-PT to the surface temperature?
+# 6. Run STIC on *daily means* of the half-hourly forcing. Why does an instantaneous model fail there?
