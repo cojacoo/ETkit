@@ -531,3 +531,67 @@ Inputs: P = 730, FAO-56 ETo = 735, φ = 1.01.
     at both scales (daily 0.90, annual 0.77); the linear buckets fail annually (+18 % bias).
 - **Package fix:** `morton._wrevap` no longer warns at RH = 100 % (v = v_D gives ξ = 1, as
   intended).
+
+## MARRMoT names, Morton radiation, drought indices linked to ET (2026-11-27)
+
+### MARRMoT stress functions get names (`et.aet.bucket.catalogue()`)
+
+- **Sources:** Burns et al. (2026) [burns_systematic_2026].
+  - Table 2 (from the HESS XLSX download): description, features (linear / quadratic /
+    exponential / non-linear scaling, threshold) and number of extra parameters.
+  - Table 3: rank over GR4J, SIMHYD and VIC.
+  - Table S2 (supplement, extracted with pdftotext): the models that use each equation.
+  - The 8 equations Burns did not test (5, 9, 10, 12, 14, 15, 17, 18) take their description
+    from the MARRMoT flux files and their models from the MARRMoT model files that call them.
+- **Aliases (ETkit choice: the characteristic source model, else a description):**
+  - 1 potential_rate, 2 simhyd, 3 hbv, 4 plateau, 5 newzealand_bare_soil,
+    6 newzealand_wilting_point, 7 vic, 8 us1_transpiration
+  - 9 us1_bare_soil, 10 us1_evaporation, 11 gr4j, 12 ihacres, 13 smar, 14 smar_threshold,
+    15 nam, 16 thames
+  - 17 mcrm, 18 classic, 19 lascam, 20 gsfb, 21 xinanjiang, 22 echo, 23 ihm
+  - `registry.get`, `et.AET` and `et.Pipeline` accept them (`et.AET("lascam")` = evap_19).
+- **Burns overall ranks:** 1 evap_19 (LASCAM), 2 evap_21 (Xinanjiang), 3 evap_8, 4 evap_3
+  (HBV) … 15 evap_1 (potential rate). They are stored in the registry's `validity`.
+- **evap_19 bounds** now follow Burns: p1 and p2 in [0, 1] (was p2 ≤ 10).
+- **Earlier taxonomy note:** the "15 single-store" coincidence from phase 3 is resolved. Burns
+  tested 1, 2, 3, 4, 6, 7, 8, 11, 13, 16, 19, 20, 21, 22, 23, which includes the two-store 8
+  and 16 but not the single-store 5 and 10.
+
+### Morton CRAE: radiation input and time scale
+
+- **Seen as "odd"** in the notebooks, for two reasons:
+  1. `forcing.call` passed the station's measured `rs` into Morton, which replaced Morton's own
+     radiation and albedo scheme, the one his constants were calibrated with. At Chemnitz
+     2015–2025 this gave 533 instead of 477 mm a-1 and a stronger coupling to dry years
+     (interannual r with P 0.68 instead of 0.53).
+  2. Notebook 11 also ran the CR methods on **daily** inputs, against Morton (1983a), who
+     requires a week or longer.
+- **Fix:**
+  - The argument is renamed `rs_measured` (explicit opt-in).
+  - The notebooks evaluate CR methods only at the monthly and annual scales.
+  - Result at Chemnitz: Morton CRAE KGE 0.84 (monthly level) and −0.3 % annual bias, against
+    AMBAV. At DE-Tha it is now 0.45 monthly (was 0.39).
+- **Szilagyi** (−11 % annually at Chemnitz) is low mainly in Dec–Feb, at about 2 mm vs 31 mm
+  in AMBAV. With monthly net radiation ≈ 0 the energy-based CR gives almost no ET, while
+  winter ET there is advection-driven. This is a known limit of radiation-driven CR in cold
+  seasons, not a code error.
+
+### `indices.palmer_water_balance` and notebook 12
+
+- The two-layer Palmer (1965) balance inside scPDSI, now public, in mm: AET, recharge, runoff,
+  loss and storage.
+  - The water balance closes exactly (test).
+  - The storage is PRO = AWC − PR at the start of the month.
+- **Notebook 12, Chemnitz 1991–2025, check against AMBAV soil moisture (grass, loam):**
+  - **Palmer AET with 9 PET methods: 555–680 mm a-1**, against AMBAV 452 and our independent
+    AET models at 454–474 (Szilagyi, Morton CRAE, calibrated LASCAM). Only the low Haude PET
+    gives 425.
+    - Palmer's bucket evaporates its 1-inch surface layer at the potential rate and produces
+      little runoff, so in this humid climate it overestimates AET for any realistic PET.
+    - This is a structural limit of scPDSI here, not a PET choice.
+  - scPDSI vs soil-moisture anomaly: r = 0.54 (FAO-56) to 0.67 (Haude), AWC = 150 mm.
+  - SPEI-3: r = 0.68–0.70 for all PET methods; SPI-3: 0.65.
+  - The PET *trend* differs, 15–32 mm/decade, highest for Hargreaves and Thornthwaite
+    (cf. Sheffield et al. 2012).
+  - ESI from calibrated LASCAM reaches r = 0.83, but that is **circular**: it was calibrated to
+    AMBAV AET and is checked against AMBAV soil moisture. ESI from the CR models: 0.35–0.47.

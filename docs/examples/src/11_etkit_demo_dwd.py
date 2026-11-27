@@ -42,8 +42,8 @@ TEST_YEARS = ("2021", "2025")
 
 # --- methods ----------------------------------------------------------------------------
 PET_METHODS = "all"                  # "all" or a list, e.g. ["pm_fao56", "makkink", "hargreaves"]
-BUCKET_METHODS = ["evap_3", "evap_7", "evap_11", "evap_19", "evap_20", "evap_23"]   # MARRMoT stress functions
-CR_METHODS = ["szilagyi", "szilagyi_jozsa", "brutsaert_stricker", "granger_gray"]
+BUCKET_METHODS = ["hbv", "vic", "gr4j", "lascam", "xinanjiang", "ihm"]   # MARRMoT stress functions, see et.aet.bucket.catalogue()
+CR_METHODS = ["szilagyi", "szilagyi_jozsa", "brutsaert_stricker", "granger_gray", "morton_crae"]   # monthly methods
 BUCKET_PET = "pm_fao56"              # the PET that drives the bucket models
 
 # %% [markdown]
@@ -159,14 +159,18 @@ fig.show()
 # Three families, at their own natural time scale:
 # - **complementary relationship (CR):** monthly means (Szilagyi 2021); Morton's CRAE too,
 # - **Budyko curves:** long-term means only,
-# - **bucket models:** daily soil-water balance, `PET → et.Pipeline → AET`.
+# - **bucket models:** daily soil-water balance, `PET → et.Pipeline → AET`. The 23 MARRMoT stress
+#   functions carry the names of the models they come from (Knoben et al. 2019; Burns et al. 2026):
+
+# %%
+et.aet.bucket.catalogue().drop(columns="description")
 
 # %%
 Xm = X.resample("MS").mean()
 Xm.attrs = site
-days = lambda s: s * s.index.days_in_month          # mm/d -> mm/month
+days = lambda s: s.mul(s.index.days_in_month, axis=0)   # mm/d -> mm/month (Series or DataFrame)
 
-cr_monthly = pd.DataFrame({m: days(pd.Series(et.AET(m).predict(Xm), index=Xm.index)) for m in CR_METHODS + ["morton_crae"]})
+cr_monthly = pd.DataFrame({m: days(pd.Series(et.AET(m).predict(Xm), index=Xm.index)) for m in CR_METHODS})
 buckets = pd.DataFrame({m: et.Pipeline(et.PET(BUCKET_PET), et.AET(m)).predict(X) for m in BUCKET_METHODS}, index=X.index)
 P = X.precip.resample("YS").sum().mean()
 E0 = pet[BUCKET_PET].resample("YS").sum().mean()
@@ -184,6 +188,14 @@ fig.update_layout(showlegend=False)
 fig.show()
 
 # %% [markdown]
+# **Reading the CR results**
+# - *Szilagyi* is low mainly in winter: when monthly net radiation is ≈ 0 an energy-based CR gives
+#   almost no ET, while real winter ET (≈ 30 mm in Dec–Feb here) is driven by advected energy.
+# - *Morton's CRAE* uses its own radiation and albedo scheme from sunshine duration, which its
+#   constants were calibrated with. ETkit does not feed measured radiation into it unless you ask
+#   (`rs_measured=`); doing so raises CRAE by about 11 % here. CR methods react to dry *air*: in dry
+#   years (2018–2019) they drop more than a soil-water model, a different, not necessarily wrong, signal.
+#
 # ## 6 Partitioning: soil evaporation, transpiration, interception, sublimation
 #
 # Illustrative settings for grass (dual Kc, Shuttleworth-Wallace), bare soil (Ritchie, Black,
@@ -225,6 +237,7 @@ fig.show()
 #
 # Monthly indices, standardised over the long record (`INDEX_START` …), shown for `PERIOD`.
 # Negative = dry, except EDDI (positive = high evaporative demand; plotted with flipped sign).
+# How much these indices depend on the ET model inside them is the topic of **notebook 12**.
 
 # %%
 eto_long = et.forcing.call(et.pm_fao56, data)
@@ -254,6 +267,9 @@ indices.corr().round(2)
 #
 # Each method is evaluated twice: with its published coefficients over the whole period, and after
 # calibrating its free coefficients on `CALIBRATION_YEARS` (scored on `TEST_YEARS` only).
+#
+# The CR methods are **monthly** methods (Morton 1983; Szilagyi 2021). Running them on daily data
+# would be a misuse, so their level 1 is their finest valid scale: monthly means.
 
 # %%
 test = slice(*TEST_YEARS)
@@ -272,8 +288,10 @@ def simulate(names, X, y):
         sims[(n, "calibrated")] = pd.Series(make(n).fit(X.loc[cal], y.loc[cal]).predict(X), index=X.index)
     return pd.DataFrame(sims)
 
+ref_aet_monthly = ref[REFERENCE_AET].resample("MS").mean()
 sim_pet = simulate(pet_names, X, ref[REFERENCE_PET])
-sim_aet = simulate(BUCKET_METHODS + CR_METHODS, X, ref[REFERENCE_AET])
+sim_aet = simulate(BUCKET_METHODS, X, ref[REFERENCE_AET])
+sim_cr = simulate(CR_METHODS, Xm, ref_aet_monthly)          # monthly methods on monthly means [mm/d]
 
 def daily_scores(sims, y):
     out = {}
@@ -283,13 +301,14 @@ def daily_scores(sims, y):
     return pd.DataFrame(out).T
 
 daily_pet = daily_scores(sim_pet, ref[REFERENCE_PET])
-daily_aet = daily_scores(sim_aet, ref[REFERENCE_AET])
+daily_aet = pd.concat([daily_scores(sim_aet, ref[REFERENCE_AET]),
+                       daily_scores(sim_cr, ref_aet_monthly)])            # CR: monthly scale
 daily_pet.xs("default", level=1).sort_values("KGE", ascending=False).round(2).T
 
 # %%
 d = pd.concat({"PET": daily_pet, "AET": daily_aet}, names=["what", "method", "version"]).reset_index()
 fig = px.bar(d, x="method", y="KGE", color="version", barmode="group", facet_row="what", height=650,
-             title="Level 1: daily KGE (default: whole period; calibrated: test years)")
+             title="Level 1: daily KGE (CR methods: monthly; default: whole period; calibrated: test years)")
 fig.update_xaxes(matches=None, showticklabels=True)
 fig.for_each_annotation(lambda a: a.update(text=a.text.split("=")[1]))
 fig.show()
@@ -320,18 +339,20 @@ def annual_scores(sims, y):
 annual_pet_scores = annual_scores(sim_pet, ref[REFERENCE_PET])
 annual_aet_scores = annual_scores(sim_aet, ref[REFERENCE_AET])
 
-# CR methods at their recommended monthly scale, summed to years (default coefficients)
+# CR methods: monthly simulations [mm/d] -> monthly sums -> annual sums
 ya = ref[REFERENCE_AET].resample("YS").sum(min_count=360)
-cr_years = cr_monthly.resample("YS").sum(min_count=12)
-for m in cr_monthly:
-    annual_aet_scores.loc[(f"{m} (monthly input)", "default"), :] = \
-        et.inspection.metrics(cr_years[m], ya)[["KGE", "r", "pbias"]]
+for (m, version), s in sim_cr.items():
+    years = slice(None) if version == "default" else test
+    sa = days(s.fillna(0)).resample("YS").sum()
+    annual_aet_scores.loc[(m, version), :] = et.inspection.metrics(sa.loc[years], ya.loc[years])[["KGE", "r", "pbias"]]
+cr_years = days(sim_cr.xs("default", axis=1, level=1).fillna(0)).resample("YS").sum()
 annual_pet_scores.xs("default", level=1).sort_values("pbias").round(2).T
 
 # %%
-yearly = pd.concat({"AMBAV (reference)": ya, **{f"{m} (calibrated)": sim_aet[(m, "calibrated")].resample("YS").sum()
-                                               for m in ["evap_19", "szilagyi"]},
-                    "morton_crae (monthly)": cr_years["morton_crae"]}, axis=1)
+yearly = pd.concat({"AMBAV (reference)": ya,
+                    "lascam bucket (calibrated)": sim_aet[("lascam", "calibrated")].resample("YS").sum(),
+                    "szilagyi (calibrated)": days(sim_cr[("szilagyi", "calibrated")].fillna(0)).resample("YS").sum(),
+                    "morton_crae": cr_years["morton_crae"]}, axis=1)
 fig = px.line(yearly, markers=True, labels={"value": "AET [mm/a]", "index": "", "variable": ""},
               title="Level 2: annual actual ET, year by year")
 fig.add_vrect(x0=f"{TEST_YEARS[0]}-01-01", x1=f"{TEST_YEARS[1]}-12-31", fillcolor="grey", opacity=0.1,
@@ -359,7 +380,7 @@ def integrate(daily, annual, what):
     both = daily[["KGE"]].join(annual[["KGE", "pbias"]], lsuffix="_daily", rsuffix="_annual").reset_index()
     both.columns = ["method", "version", "KGE daily", "KGE annual", "annual bias [%]"]
     both["what"] = what
-    both["family"] = reg.family.reindex(both.method).fillna("bucket").values
+    both["family"] = [et.registry.get(m).family for m in both.method]
     return both
 
 integrated = pd.concat([integrate(daily_pet, annual_pet_scores, "PET"), integrate(daily_aet, annual_aet_scores, "AET")])
@@ -406,9 +427,9 @@ ranking.round(2)
 # %%
 DRIVERS = ["tmean", "rs", "rh", "wind", "pressure", "precip"]
 show = [m for m in ["pm_fao56", "penman", "priestley_taylor", "makkink", "hargreaves", "oudin", "haude"] if m in pet_names]
-best_bucket = et.Pipeline(et.PET(BUCKET_PET), et.AET("evap_19")).fit(X.loc[cal], ref[REFERENCE_AET].loc[cal])
+best_bucket = et.Pipeline(et.PET(BUCKET_PET), et.AET("lascam")).fit(X.loc[cal], ref[REFERENCE_AET].loc[cal])
 el = pd.DataFrame({m: et.inspection.elasticity(et.PET(m), X, DRIVERS) for m in show}).T
-el.loc["evap_19 bucket (calibrated)"] = et.inspection.elasticity(best_bucket, X, DRIVERS)
+el.loc["lascam bucket (calibrated)"] = et.inspection.elasticity(best_bucket, X, DRIVERS)
 el.loc["szilagyi (CR, monthly)"] = et.inspection.elasticity(et.AET("szilagyi"), Xm, DRIVERS)
 fig = px.imshow(el.round(2), text_auto=True, color_continuous_scale="RdBu_r", zmin=-1.7, zmax=1.7, aspect="auto",
                 labels={"color": "elasticity"}, title="Elasticity of mean ET (T: per K)")
@@ -419,7 +440,7 @@ imp = et.inspection.permutation_importance(best_bucket, X, ref[REFERENCE_AET], b
                                            columns=["tmean", "tmax", "tmin", "rh", "wind", "rs", "precip"])
 fig = px.bar(imp.reset_index(names="driver"), x="importance_mean", y="driver", error_x="importance_std",
              orientation="h", labels={"importance_mean": "KGE drop when shuffled"},
-             title="Permutation importance, calibrated evap_19 bucket vs AMBAV")
+             title="Permutation importance, calibrated lascam bucket (evap_19) vs AMBAV")
 fig.update_layout(yaxis=dict(categoryorder="total ascending"))
 fig.show()
 
@@ -436,11 +457,20 @@ fig.show()
 import ipywidgets as widgets
 
 def explore(method, scale, version):
-    is_pet = method in pet_names
-    sims, y = (sim_pet, ref[REFERENCE_PET]) if is_pet else (sim_aet, ref[REFERENCE_AET])
+    if method in pet_names:
+        sims, y = sim_pet, ref[REFERENCE_PET]
+    elif method in CR_METHODS:            # monthly method: monthly series in mm/d -> back to mm per month below
+        sims, y = sim_cr, ref_aet_monthly
+        if scale == "daily":
+            scale = "monthly"
+    else:
+        sims, y = sim_aet, ref[REFERENCE_AET]
     s = sims[(method, version)]
     rule = {"daily": None, "monthly": "MS", "annual": "YS"}[scale]
     both = pd.DataFrame({"reference (AMBAV)": y, method: s})
+    if method in CR_METHODS:
+        both = days(both)                  # mm/d monthly means -> mm per month
+        rule = "YS" if scale == "annual" else None
     if rule:
         both = both.resample(rule).sum(min_count=1)
     k = et.inspection.kge(both[method], both["reference (AMBAV)"])
@@ -492,25 +522,25 @@ if HAVE_ICOS:
     monthly_mean = lambda s, k=15: s.resample("MS").mean().where(s.notna().resample("MS").sum() >= k)
     Xtm = Xt.resample("MS").mean()
     Xtm.attrs = Xt.attrs
-    names = ["szilagyi", "morton_crae", "granger_gray", "mcnaughton_black", "evap_19"]
+    names = ["szilagyi", "morton_crae", "granger_gray", "mcnaughton_black", "lascam"]
     rows = []
     for n in names:
         est = make(n) if n != "mcnaughton_black" else et.PET(n)
-        if n == "evap_19":                                   # daily model, aggregated to months
+        if n in ("lascam", "mcnaughton_black"):              # daily models, aggregated to months
             est.fit(Xt.loc[tcal], yt.loc[tcal])
             d_sim = pd.Series(est.predict(Xt), index=Xt.index)
             m_sim = monthly_mean(d_sim.where(yt.notna()), 1)
-        else:                                                # monthly models, also run on daily input
+        else:                                                # monthly CR methods: no daily level
             est.fit(Xtm.loc[tcal], monthly_mean(yt).loc[tcal])
             m_sim = pd.Series(est.predict(Xtm), index=Xtm.index)
-            d_sim = pd.Series(est.predict(Xt), index=Xt.index)
+            d_sim = pd.Series(np.nan, index=Xt.index)
         rows.append({"method": n,
-                     "KGE daily": et.inspection.kge(d_sim.loc[ttest], yt.loc[ttest]),
+                     "KGE daily": et.inspection.kge(d_sim.loc[ttest], yt.loc[ttest]) if d_sim.notna().any() else np.nan,
                      "KGE monthly": et.inspection.kge(m_sim.loc[ttest], monthly_mean(yt).loc[ttest])})
     icos_scores = pd.DataFrame(rows).set_index("method")
-    fig = px.scatter(icos_scores.reset_index(), x="KGE daily", y="KGE monthly", text="method",
-                     title="DE-Tha, test years 2024–26: daily vs monthly skill (calibrated on 2021–23)")
-    fig.update_traces(textposition="top center")
+    fig = px.bar(icos_scores.reset_index().melt(id_vars="method", var_name="scale", value_name="KGE"),
+                 x="method", y="KGE", color="scale", barmode="group",
+                 title="DE-Tha, test years 2024–26 (calibrated on 2021–23); monthly CR methods have no daily score")
     fig.show()
     display(icos_scores.round(2))
 

@@ -65,7 +65,7 @@ $^a$ $T_{max}$ and $T_{min}$ can also be provided. $^b$ $RH_{max}$ and $RH_{min}
 | McNaughton-Black | `mcnaughton_black` | imposed (forest) ET | T, RH, r_s | McNaughton & Black (1973) |
 | Brutsaert-Stricker (AA) | `brutsaert_stricker` | ETact, advection-aridity CR | T, RH, R, u2, Lat., El. | Brutsaert & Stricker (1979) |
 | Granger-Gray | `granger_gray` | ETact, generalised Penman | T, RH, R, u2, Lat., El. | Granger & Gray (1989) |
-| Bucket models | `aet.bucket.evap_1` … `evap_23`, `et.AET("evap_19")` | ETact, MARRMoT stress functions with a single-store water balance | P, PET | Knoben et al. (2019); Burns et al. (2026) |
+| Bucket models | `aet.bucket.evap_1` … `evap_23`, `et.AET("lascam")` (= evap_19); names and ranks in `et.aet.bucket.catalogue()` | ETact, MARRMoT stress functions with a single-store water balance | P, PET | Knoben et al. (2019); Burns et al. (2026) |
 | Budyko curves | `aet.budyko.budyko`, `aet.fu`, `aet.choudhury_yang`, `aet.turc_pike`, `aet.zhang` | long-term ETact | P, PET | Budyko (1974); Fu (1981); Choudhury (1999); Zhang et al. (2001) |
 | Stress factors | `aet.fao56_ks`, `aet.feddes` | ET reduction 0…1 | depletion / pressure head | Allen et al. (1998); Feddes et al. (1978) |
 | FAO-56 dual Kc | `partition.fao56_dual_kc` | E + T with surface and root-zone balance | ETo, P, Kcb, u2, RHmin | Allen et al. (1998) |
@@ -73,6 +73,7 @@ $^a$ $T_{max}$ and $T_{min}$ can also be provided. $^b$ $RH_{max}$ and $RH_{min}
 | Soil evaporation | `partition.ritchie`, `black`, `boesten_stroosnijder` | E after wetting | Ep(soil), P | Ritchie (1972); Black et al. (1969); Boesten & Stroosnijder (1986) |
 | Interception | `partition.gash`, `partition.rutter` | Ei | P (, Ep) | Gash et al. (1995); Rutter et al. (1971) |
 | Snow sublimation | `partition.kuzmin` | E from snow | T, u, ea | Kuzmin (1953) |
+| Palmer water balance | `indices.palmer_water_balance` | the bucket inside scPDSI (AET, runoff, storage) | P, PET, AWC | Palmer (1965) |
 | RDI, EDDI, ESI, aridity index | `indices.rdi`, `eddi`, `esi`, `aridity_index` | drought / aridity index | P, PET (, AET) | Tsakiris & Vangelis (2005); Hobbins et al. (2016); Anderson et al. (2011); UNEP (1992) |
 | scPDSI | `indices.compute_scpdsi` | drought index | P, PET | Wells et al. (2004) |
 | SPI | `indices.compute_spi` | drought index | P | McKee et al. (1993) |
@@ -176,6 +177,7 @@ interactive plotly figures and exercises:
 | 09 | PET from a climate projection: which methods are possible |
 | 10 | reproducing the pyet paper (benchmark, Europe grid, hindcast, projections) |
 | 11 | all ETkit methods at a DWD station; evaluation at daily and annual scale and their integration; driver importance; ICOS DE-Tha |
+| 12 | drought indices and the ET model inside them: SPEI/scPDSI with 9 PET methods, Palmer's internal ET vs AET models, ESI, check against soil moisture |
 
 Sources (readable jupytext scripts) and the build command are in `docs/examples/src`.
 

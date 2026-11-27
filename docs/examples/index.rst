@@ -18,6 +18,7 @@ evaporation.
     09_CMIP6_data
     10_example_paper
     11_etkit_demo_dwd
+    12_drought_indices_and_et
 
 `Estimating PET using pandas.Series`_ 
 
