@@ -120,11 +120,18 @@ def etc_l2(fluxes, meteo, lat_deg, lon, elevation, wind_height=None, min_cov=0.7
       ebc_ratio   (Rn − G)/(H + LE) from centred 31-day sums (FLUXNET2015
                   style); outside [0.5, 2] or undefined: the median ratio
       et_cov      share of measured LE half-hours
+
+    Light and CO2:
+      ppfd        incoming PPFD [mol m-2 d-1]
+      fapar       fraction of absorbed PAR, 1 - (PPFD_OUT + PPFD_BC_IN)/PPFD_IN
+                  (one below-canopy sensor; PAR reflected by the soil ignored)
+      co2         CO2 mole fraction at the EC system [umol mol-1]
     """
-    flx = _hh_index(_read_nested(fluxes, ["TIMESTAMP_START", "LE", "H", "WS"]))
+    flx = _hh_index(_read_nested(fluxes, ["TIMESTAMP_START", "LE", "H", "WS", "CO2"]))
     swc_cols = [f"SWC_{p}_{d}_1" for p in range(1, 5) for d in range(1, 5)]
     mcols = (["TIMESTAMP_START", "TA_1_1_1", "RH_1_1_1", "SW_IN_1_1_1", "NETRAD_1_1_1", "PA_1_1_1", "P_1_1_1"]
-             + [f"G_{i}_1_1" for i in range(1, 5)] + swc_cols)
+             + [f"G_{i}_1_1" for i in range(1, 5)] + swc_cols
+             + ["PPFD_IN_1_1_1", "PPFD_OUT_1_1_1", "PPFD_BC_IN_1_1_1"])
     met = _hh_index(_read_nested(meteo, mcols))
     ta = met["TA_1_1_1"]
     df = pd.DataFrame({
@@ -158,6 +165,12 @@ def etc_l2(fluxes, meteo, lat_deg, lon, elevation, wind_height=None, min_cov=0.7
     df["ebc_ratio"] = ratio.fillna(ratio.median())
     df["et_obs_ebc"] = df.et_obs * df.ebc_ratio
     df["et_cov"] = cov
+    # light and CO2 for the optimality and PT-JPL models (columns absent at a site stay NaN)
+    ppfd = {k: _daily_mean(met[f"PPFD_{k}_1_1_1"], min_cov) if f"PPFD_{k}_1_1_1" in met else np.nan
+            for k in ("IN", "OUT", "BC_IN")}
+    df["ppfd"] = ppfd["IN"] * 0.0864                                       # umol m-2 s-1 -> mol m-2 d-1
+    df["fapar"] = np.clip(1 - (ppfd["OUT"] + ppfd["BC_IN"]) / ppfd["IN"], 0, 1)
+    df["co2"] = _daily_mean(flx["CO2"], min_cov) if "CO2" in flx else np.nan
     df = df.asfreq("D")
     df.attrs = site_attrs(lat_deg, lon, elevation, wind_height=wind_height,
                           source=f"ICOS ETC L2 interim ({fluxes}, {meteo})")

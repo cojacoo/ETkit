@@ -60,6 +60,9 @@ $^a$ $T_{max}$ and $T_{min}$ can also be provided. $^b$ $RH_{max}$ and $RH_{min}
 | Szilagyi (nonlinear CR) | `szilagyi` | ETact, calibration-free complementary relationship; monthly | T, RH, R, u2, Lat., El. | Szilagyi et al. (2017); Szilagyi (2021) |
 | Szilagyi-Jozsa | `szilagyi_jozsa` | ETact, symmetric linear CR | T, RH, R, u2 (optional), Lat., El. | Szilagyi & Jozsa (2008) |
 | Morton CRAE / CRWE | `aet.morton_crae`, `aet.morton_crwe` | ETact (areal) / shallow-lake evaporation, WREVAP | T, RH, sunshine, Lat., El., P | Morton (1983a,b); McMahon et al. (2013) |
+| PT-JPL | `aet.pt_jpl` | ETact split into T, soil E, interception by humidity/temperature/fAPAR constraints | T, RH, Rn, fAPAR | Fisher et al. (2008) |
+| PT-JPL-SM | `aet.pt_jpl_sm` | PT-JPL with measured soil water constraints | T, RH, Rn, fAPAR, SWC, canopy height | Purdy et al. (2018) |
+| Optimality ET | `aet.tan2023` (+ `aet.pmodel_gpp`) | P-model GPP → canopy conductance → PM transpiration → ET; weekly | T, RH, Rn, u2, fAPAR, PPFD, CO2, SWC | Tan et al. (2023); Wang et al. (2017) |
 | Turc-Wendling | `turc_wendling` | grass reference PET (Germany) | T, Rs, El. | Wendling (1995) |
 | Haude (daily) | `haude_daily` | Haude from daily data: T14 ≈ Tmax, e14 ≈ ea; factors fitted to DWD's Haude (VPGH) | Tmax, ea | Haude (1955) |
 | Penman open water | `penman_open_water` | open-water evaporation | T, RH, R, u2 | Penman (1956) via McMahon et al. (2013) |
@@ -180,6 +183,7 @@ interactive plotly figures and exercises:
 | 10 | reproducing the pyet paper (benchmark, Europe grid, hindcast, projections) |
 | 11 | all ETkit methods at a DWD station; evaluation at daily and annual scale and their integration; driver importance; ICOS DE-Tha |
 | 12 | drought indices and the ET model inside them: SPEI/scPDSI with 9 PET methods (DWD Dresden-Klotzsche 1991–2026), Palmer's internal ET and storage, ESI; checked against measured soil water and eddy-covariance ET at ICOS DE-Tha |
+| 13 | ET from vegetation physiology at ICOS DE-Tha: PT-JPL, PT-JPL-SM and the optimality model of Tan et al. (2023), fAPAR from PAR sensors, calibrated vs uncalibrated at daily/weekly/monthly scale |
 
 Sources (readable jupytext scripts) and the build command are in `docs/examples/src`.
 

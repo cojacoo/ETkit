@@ -76,4 +76,6 @@ Genealogy = `parents` edges. Render the graph from the registry; don't hand-draw
 5. ✅ (partly) **Missing PET.** Done: Morton CRAE/CRWE (worked example reproduced), Turc-Wendling (two variants), Penman open water, McNaughton-Black. Open (need DVWK-M 238 / DWA-M 504 or originals): Turc-Ivanov, Richter, Haude monthly factors, Ernstberger, Flint & Childs α(θ).
 6. **Inspection + validity.** (inspection tools done in phase 4; first benchmark ICOS DE-Tha in notebook 11; more sites open) Elasticity, Sobol (SALib extra), permutation importance; benchmark against FLUXNET2015/ICOS/OzFlux, plus CAMELS for the water balance. Write the results back into the registry `validity` fields.
 
+7. ✅ (partly) **Ecophysiological / optimality AET and drought-index fixes** (2026-11-27). PT-JPL, PT-JPL-SM (JPL code), optimality ET of Tan et al. (2023) with the P model; ICOS fAPAR/PPFD/CO2; notebook 13. Two-stage evaporation option in Palmer's bucket (Shokri & Or 2011). Fixes: Haude daily inputs (`haude_daily`), index truncation at December, ICOS EBC window. Open: Purdy PET unit in f_TRM, PM-JPL (MOD16), STIC/TSEB with LW-derived surface temperature, Palmer drainage below field capacity.
+
 Each phase ships with tests (published worked examples where they exist).

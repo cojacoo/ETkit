@@ -782,3 +782,105 @@ previous code (regression test pins the values of commit 19b74ac).
   wetting–drying cycles.
 - **Open questions:** the factor ≈ 4 with the paper's sect. 4.4 limits; a drainage term (e.g.
   percolation below field capacity) and an interception loss on P would address the real bias.
+
+## PT-JPL, PT-JPL-SM and optimality ET (Tan et al. 2023) (2026-11-27)
+
+### Sources checked
+
+- **JPL-Evapotranspiration-Algorithms** (GitHub org, read 2026-11-27): PT-JPL, PT-JPL-SM,
+  PM-JPL (MOD16), STIC-JPL, TSEB-JPL, AquaSEBS and helper packages. All are remote-sensing codes
+  (NDVI, LST, GEOS-5 FP forcing).
+  - Taken over: PT-JPL, PT-JPL-SM.
+  - Not taken over: PM-JPL (biome tables), STIC and TSEB (need surface temperature), AquaSEBS
+    (needs water temperature).
+- **kaust-halo/geeet:** PT-JPL and TSEB for Google Earth Engine.
+  - Differences from JPL: fAPAR as linear NDVI scaling (0.17/0.97) instead of JPL's SAVI route,
+    and an "arid" temperature constraint.
+  - No corrections for existing ETkit methods (ETkit had no PT-JPL).
+- **Tan et al. (2023), AFM 336, 109478:** text and appendix read.
+
+### PT-JPL (`aet.pt_jpl`, Fisher et al. 2008)
+
+- **Terms:** T = α(1−f_wet) f_g f_T f_M ε R_n,c; E_s = α(f_wet + f_SM(1−f_wet)) ε (R_n,s − G);
+  E_i = α f_wet ε R_n,c.
+- **Partitioning:** ε = Δ/(Δ+γ); R_n,s = R_n·exp(−0.6 LAI); LAI = −ln(1−fIPAR)/0.5.
+- **Constraints:**
+  - f_wet = RH⁴; f_SM = RH^(VPD/1 kPa); f_g = fAPAR/fIPAR (default 1);
+  - f_M = fAPAR/fAPAR_max (default: maximum of the record);
+  - f_T = exp(−((T_max − T_opt)/T_opt)²).
+  - T_opt: T_max of the month where Rn·T_max·fAPAR/VPD peaks, computed from monthly means.
+- **Deviations:**
+  - The JPL code sets f_wet ≈ 0 below RH 0.7 (ECOSTRESS C3). ETkit keeps the published RH⁴.
+  - ETkit runs on daily means instead of instantaneous values, and takes fAPAR directly; NDVI is
+    optional via `fapar_from_ndvi`.
+- **Bug found while testing (my own):** T_opt from the mean of daily ratios picked arbitrary
+  months, because VPD → 0 on humid days. Fixed by using the ratio of monthly means.
+- α is a free parameter for `fit`.
+
+### PT-JPL-SM (`aet.pt_jpl_sm`, Purdy et al. 2018, after the JPL code)
+
+- **Soil term:** f_REW = (θ−θ_wp)/(0.7 θ_fc − θ_wp).
+- **Canopy term:** f_M → f_TRM = (1−RH_SM) f_M + RH_SM f_TREW, with RH_SM = RH^(4(1−θ)(1−RH))
+  and canopy-height-scaled f_TREW.
+- ET is capped at PT PET.
+- **Unit issue:** p = 1/(1+PET) − 0.1/(1+h) receives PET in W m-2 in the JPL code, which makes
+  p ≈ −0.1/(1+h). ETkit uses mm d-1, which gives p = 0.1–0.5, like the FAO-56 depletion
+  fraction. **TODO:** check the unit in Purdy et al. (2018).
+- θ_fc, θ_wp default to the 95th/5th percentiles of the SWC record.
+
+### Optimality ET (`aet.tan2023`, `aet.pmodel_gpp`)
+
+- **Chain:**
+  1. χ = Γ*/c_a + (1−Γ*/c_a) ξ/(ξ+√VPD), ξ = √(β(K+Γ*)/(1.6η*)), β = 146;
+  2. GPP = φ0 I_abs m √(1−(c*/m)^(2/3)) β(θ), with c* = 0.41 and
+     φ0 = (0.352+0.021T−0.00034T²)/8;
+  3. G_s = 1.6 GPP/(c_a(1−χ));
+  4. λT = (Δ·fAPAR(R_n−G) + ρc_p VPD g_a)/(Δ+γ(1+g_a/G_s)), with g_a = u/208;
+  5. ET = T/(T:ET).
+- **Appendix constants**, which differ from Stocker et al. (2020):
+  - Γ*25 = 4.22 Pa with ΔH 27,056 J mol-1;
+  - η* = exp(580(1/(T−138) − 1/160));
+  - Kc25 = 40.41 Pa with ΔH 64,805.5 J mol-1;
+  - Ko25 = 27,480 Pa with ΔH 36,164 J mol-1 (labelled "ΔH_Kc" twice in the paper, a typo);
+  - β(θ) = q(θ−0.6)²+1 below θ = 0.6, with β0 = 0.733·ET/PET.
+- **Ambiguities:**
+  - The text extraction of eq. 6a reads "[1−(c*/m)]^(2/3)". ETkit uses Wang et al. (2017):
+    √(1−(c*/m)^(2/3)).
+  - The VPD unit is given as hPa in the PM text but Pa in eq. 5. ETkit uses consistent SI units.
+  - T:ET (eq. 8) gives SWC in m3 m-3, for which the coefficient −0.0029 is negligible. ETkit keeps
+    it as published, clipped to [0.1, 1] (the clip is not in the paper).
+  - G_s uses the 24-h mean GPP flux (weekly means, as in the paper).
+- **ICOS inputs** (new `etc_l2` columns):
+  - `ppfd` [mol m-2 d-1];
+  - `fapar` = 1 − (PPFD_OUT + PPFD_BC_IN)/PPFD_IN, from one below-canopy sensor, smoothed with a
+    15-day median in the notebook;
+  - `co2` [µmol mol-1].
+
+### DE-Tha check (2021–2026-08, tower ET with EBC; notebook 13)
+
+- **Inputs:** fAPAR 0.88 (0.29–0.95), CO2 425 ppm, LAI from fIPAR ≈ 4.4.
+- **Uncalibrated:**
+
+  | model | tower months [mm a-1] | weekly KGE | bias |
+  |:--|:--|:--|:--|
+  | tower (measured) | 473 | | |
+  | PT-JPL | 796 | 0.31 | +68 % |
+  | PT-JPL-SM | | 0.33 | +65 % |
+  | Tan et al. 2023 | | 0.69 | −9 % (monthly KGE 0.75) |
+  | pm_fao56 (reference PET) | | 0.30 | +82 % |
+
+  - PT-JPL components: T 600, E_i 153, E_s 42 mm a-1.
+- **Why PT-JPL is high:**
+  - PT PET over the dark canopy is 911 mm a-1.
+  - f_M ≈ 1 for an evergreen canopy, f_T ≈ 1.
+  - f_wet = RH⁴ averages 0.38 (mean RH 73 %), so a large interception share arises with or
+    without rain.
+  - Only 7 % of R_n reaches the soil.
+- **PT-JPL-SM ≈ PT-JPL** here: the soil terms act on a small flux.
+- **α calibrated 2021–2023, tested 2024–2026:** α = 0.71 for both. Daily KGE 0.70/0.71, monthly
+  0.76/0.78, bias ±3 %.
+- **Tan et al. 2023:**
+  - Summer GPP ≈ 8.8 g C m-2 d-1, χ ≈ 0.72, G_s ≈ 2.9 mm s-1.
+  - Eq. 8 always gives T:ET > 1 (median 1.19), so ET = T. The empirical partition does not
+    resolve dense canopies.
+- **TODO:** verify the DOIs of Fisher 2008, Purdy 2018 and Wang 2017 (written from memory).

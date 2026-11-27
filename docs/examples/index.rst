@@ -19,6 +19,7 @@ evaporation.
     10_example_paper
     11_etkit_demo_dwd
     12_drought_indices_and_et
+    13_ecophysiological_et_icos
 
 `Estimating PET using pandas.Series`_ 
 

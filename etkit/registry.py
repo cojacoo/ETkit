@@ -155,6 +155,16 @@ _ = [
            params=("alpha",), any_of=(("rn", "rs"),), timestep="monthly (recommended)"),
     Method("granger_gray", aet.granger_gray, "AET", "complementary", 1989,
            ("granger_evaporation_1989",), ("penman",), any_of=(("rn", "rs"),)),
+    # --- ecophysiological constraints / optimality (need fAPAR) ---
+    Method("pt_jpl", aet.pt_jpl, "AET", "ecophysiological", 2008, ("fisher_global_2008",),
+           ("priestley_taylor",), params=("alpha",), bounds={"alpha": (0.3, 2.0)}, surface="vegetation (fAPAR)", calibrated="global FLUXNET (no site calibration)"),
+    Method("pt_jpl_sm", aet.pt_jpl_sm, "AET", "ecophysiological", 2018, ("purdy_smap_2018",),
+           ("pt_jpl",), params=("alpha", "canopy_height"), bounds={"alpha": (0.3, 2.0), "canopy_height": (0.5, 60.0)},
+           surface="vegetation (fAPAR, soil water)"),
+    Method("tan2023", aet.tan2023, "AET", "optimality", 2023,
+           ("tan_towards_2023", "wang_towards_2017", "stocker_p-model_2020"), ("pm",),
+           params=("et_pet",), bounds={"et_pet": (0.1, 1.0)}, timestep="weekly",
+           surface="vegetation (fAPAR, CO2)"),
     # --- Budyko curves (long-term water balance) ---
     Method("budyko", aet.budyko.budyko, "AET", "budyko", 1974,
            ("budyko_climate_1974",), timestep="long-term"),

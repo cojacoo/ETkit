@@ -23,6 +23,12 @@ COLUMNS = {
     "pressure": "air pressure [kPa]",
     "precip": "precipitation [mm d-1]",
     "pet": "potential ET [mm d-1] (input to AET methods)",
+    "rn": "net radiation [MJ m-2 d-1]",
+    "g": "soil heat flux [MJ m-2 d-1]",
+    "swc": "soil water content [vol-%]",
+    "fapar": "fraction of absorbed photosynthetically active radiation [-]",
+    "ppfd": "photosynthetic photon flux density [mol m-2 d-1]",
+    "co2": "CO2 mole fraction [umol mol-1]",
 }
 
 ATTRS = {
