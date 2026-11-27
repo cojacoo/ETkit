@@ -884,3 +884,54 @@ previous code (regression test pins the values of commit 19b74ac).
   - Eq. 8 always gives T:ET > 1 (median 1.19), so ET = T. The empirical partition does not
     resolve dense canopies.
 - **TODO:** verify the DOIs of Fisher 2008, Purdy 2018 and Wang 2017 (written from memory).
+
+## PM-JPL, STIC, TSEB-PT and method navigation (2026-11-27)
+
+### Implementations
+
+- **Licences:** pyTSEB is GPL-3 and STIC-JPL carries no licence, so no code was copied. Equations
+  were re-implemented from the papers, with the JPL code read only for checking.
+- **`aet.pm_jpl` (MOD16, Mu et al. 2011):**
+  - The BPLUT comes from JPL `mod16.csv` (IGBP classes; ENF: CL 0.0032 m s-1,
+    T_min open/close 8.31/−8 °C, VPD open/close 650/3000 Pa).
+  - Wet canopy, transpiration and soil are separate PM terms; f_wet = RH⁴ for RH ≥ 0.7;
+    the soil term is scaled by RH^(VPD/200 Pa) (unit as in the JPL code).
+  - One pass per time step; MOD16 itself runs day and night separately.
+- **`aet.stic`** (Mallick et al. 2014 closure, 2015 moisture term):
+  - T_sd from linearised saturation curves, then surface moisture M and the vapour pressure e_s;
+  - closure for EF, g_A and g_S; λE from PM.
+  - Not included: the JPL empirical switches for sparse or dry surfaces, and the e₀* iteration.
+- **`aet.tseb_pt`** (series version, Kustas & Norman 1999):
+  - Priestley-Taylor start; α lowered in steps of 0.1 until λE_s ≥ 0;
+  - MOST stability (Businger-Dyer); R_x, R_s and wind attenuation as in K&N 1999;
+  - R_n split R_n,s = R_n exp(0.9 ln(1−f_c)), G = 0.35 R_n,s (Norman 1995).
+- **`forcing.icos.etc_l2_hh`:**
+  - half-hourly forcing and fluxes, no gap filling;
+  - rates in ETkit's daily units, so the same functions run on half-hours;
+  - T_surf from LW_OUT/LW_IN with ε = 0.98.
+- **Navigation:** `et.catalogue()` gives a table (inputs with units, time step, parameters,
+  output) and `et.info(name)` a sheet for one method. Units come from `forcing.standard.COLUMNS`
+  and `ATTRS`.
+
+### DE-Tha, half-hourly 2021–2026-08 (uncalibrated)
+
+Bias against LE × daily EBC ratio:
+
+| model | half-hourly KGE | bias | daily KGE | bias |
+|:--|:--|:--|:--|:--|
+| STIC | 0.18 | +100 % | 0.26 | +88 % |
+| TSEB-PT | 0.13 | +136 % | 0.16 | +125 % |
+| PM-JPL | 0.47 | +56 % | 0.53 | +50 % |
+| PT-JPL run half-hourly | 0.16 | +117 % | | |
+
+- PT-JPL is +109 % daily when run half-hourly, against +68 % from daily means. Clipping LE ≥ 0
+  in each half-hour (54 % of half-hours have R_n < 0) raises the daily sum: an aggregation effect.
+- **Why the thermal models are high here:** midday in summer, H = 264, LE = 118 and
+  R_n − G = 540 W m-2 (medians).
+  - The tower closes only 70 % of the energy balance at midday, and canopy storage is missing.
+  - T_s − T_a is only 1.0 K (IQR 0.5–1.5) with r_a ≈ 7.5 s m-1, so ±0.5 K of radiometer error
+    is about ±100 W m-2 of H.
+  - Both models close R_n − G by construction and put the gap into LE.
+  - This is a known limit of thermal methods over tall, rough forest. No tuning was done.
+- **TODO:** verify the DOIs of Mu 2011, Mallick 2014/2015, Norman 1995 and Kustas & Norman 1999
+  (written from memory).

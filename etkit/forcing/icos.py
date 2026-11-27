@@ -175,3 +175,41 @@ def etc_l2(fluxes, meteo, lat_deg, lon, elevation, wind_height=None, min_cov=0.7
     df.attrs = site_attrs(lat_deg, lon, elevation, wind_height=wind_height,
                           source=f"ICOS ETC L2 interim ({fluxes}, {meteo})")
     return df
+
+
+def etc_l2_hh(fluxes, meteo, lat_deg, lon, elevation, wind_height=None):
+    """Half-hourly forcing and fluxes from ICOS ETC L2 *interim* files (no gap filling).
+
+    Same files, citation and column names as :func:`etc_l2`. Rates keep the
+    daily units of ETkit, so the same methods run on half-hours:
+    rs, rn, g [MJ m-2 d-1 equivalent = W m-2 × 0.0864], ppfd [mol m-2 d-1 rate],
+    et_obs [mm d-1 rate from LE]; precip [mm per half-hour]. Extra columns:
+    le, h [W m-2], lw_in, lw_out [W m-2] and tsurf [°C], the radiometric
+    surface temperature from the longwave radiometers (emissivity 0.98).
+    """
+    flx = _hh_index(_read_nested(fluxes, ["TIMESTAMP_START", "LE", "H", "WS", "CO2"]))
+    swc_cols = [f"SWC_{p}_{d}_1" for p in range(1, 5) for d in range(1, 5)]
+    mcols = (["TIMESTAMP_START", "TA_1_1_1", "RH_1_1_1", "SW_IN_1_1_1", "NETRAD_1_1_1", "PA_1_1_1", "P_1_1_1",
+              "LW_IN_1_1_1", "LW_OUT_1_1_1", "PPFD_IN_1_1_1", "PPFD_OUT_1_1_1", "PPFD_BC_IN_1_1_1"]
+             + [f"G_{i}_1_1" for i in range(1, 5)] + swc_cols)
+    met = _hh_index(_read_nested(meteo, mcols))
+    col = lambda df, c: df[c] if c in df else pd.Series(np.nan, index=df.index)
+    df = pd.DataFrame({
+        "tmean": met["TA_1_1_1"], "rh": met["RH_1_1_1"],
+        "rs": met["SW_IN_1_1_1"] * 0.0864, "rn": met["NETRAD_1_1_1"] * 0.0864,
+        "g": met.filter(like="G_").mean(axis=1) * 0.0864, "pressure": met["PA_1_1_1"],
+        "precip": met["P_1_1_1"], "lw_in": col(met, "LW_IN_1_1_1"), "lw_out": col(met, "LW_OUT_1_1_1"),
+        "ppfd": col(met, "PPFD_IN_1_1_1") * 0.0864,
+    })
+    ppfd_in = col(met, "PPFD_IN_1_1_1")
+    df["fapar"] = np.clip(1 - (col(met, "PPFD_OUT_1_1_1") + col(met, "PPFD_BC_IN_1_1_1")) / ppfd_in.where(ppfd_in > 50), 0, 1)
+    for d in range(1, 5):
+        df[f"swc_level{d}"] = met[[c for c in swc_cols if c in met and c.split("_")[2] == str(d)]].mean(axis=1)
+    from ..aet.thermal import surface_temperature
+    df["tsurf"] = surface_temperature(df["lw_out"], df["lw_in"])
+    df = df.join(flx.rename(columns={"LE": "le", "H": "h", "WS": "wind", "CO2": "co2"}), how="outer")
+    df["et_obs"] = df["le"] * 0.0864 / LAMBDA
+    df = df.asfreq("30min")
+    df.attrs = site_attrs(lat_deg, lon, elevation, wind_height=wind_height,
+                          source=f"ICOS ETC L2 interim half-hourly ({fluxes}, {meteo})")
+    return df

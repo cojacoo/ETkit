@@ -63,6 +63,9 @@ $^a$ $T_{max}$ and $T_{min}$ can also be provided. $^b$ $RH_{max}$ and $RH_{min}
 | PT-JPL | `aet.pt_jpl` | ETact split into T, soil E, interception by humidity/temperature/fAPAR constraints | T, RH, Rn, fAPAR | Fisher et al. (2008) |
 | PT-JPL-SM | `aet.pt_jpl_sm` | PT-JPL with measured soil water constraints | T, RH, Rn, fAPAR, SWC, canopy height | Purdy et al. (2018) |
 | Optimality ET | `aet.tan2023` (+ `aet.pmodel_gpp`) | P-model GPP → canopy conductance → PM transpiration → ET; weekly | T, RH, Rn, u2, fAPAR, PPFD, CO2, SWC | Tan et al. (2023); Wang et al. (2017) |
+| PM-JPL (MOD16) | `aet.pm_jpl` | Penman-Monteith with biome conductances (MOD16 BPLUT); daily or half-hourly | T, Tmin, RH, Rn, fAPAR, biome | Mu et al. (2011) |
+| STIC | `aet.stic` | analytical closure from radiometric surface temperature; half-hourly | Tsurf, T, RH, Rn | Mallick et al. (2014, 2015) |
+| TSEB-PT | `aet.tseb_pt` | two-source energy balance (canopy/soil), series resistances; half-hourly | Tsurf, T, RH, u, Rn, LAI, h, z | Norman et al. (1995); Kustas & Norman (1999) |
 | Turc-Wendling | `turc_wendling` | grass reference PET (Germany) | T, Rs, El. | Wendling (1995) |
 | Haude (daily) | `haude_daily` | Haude from daily data: T14 ≈ Tmax, e14 ≈ ea; factors fitted to DWD's Haude (VPGH) | Tmax, ea | Haude (1955) |
 | Penman open water | `penman_open_water` | open-water evaporation | T, RH, R, u2 | Penman (1956) via McMahon et al. (2013) |
@@ -162,6 +165,16 @@ ET at ICOS DE-Tha (Tharandt), and analyses driver importance.
 | `penman` | default `aw=2.626, bw=1.381` (pyet: `aw=1, bw=0.537`) | Penman (1948) wind function in SI units; the pyet default lacked the factor 2.626, so PET was about 23 % too low |
 
 Details in [docs/science.md](docs/science.md).
+
+
+### Finding a method
+
+```python
+et.catalogue()                                  # every method: inputs with units, time step, parameters, output
+et.catalogue(kind="AET", timestep="half-hourly")
+et.catalogue(needs={"tmean", "rh", "rs", "wind", "elevation", "lat"})   # what runs on my data?
+et.info("tseb_pt")                              # one method: inputs, units, time step, how to call it
+```
 
 ## Examples and documentation
 

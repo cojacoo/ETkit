@@ -57,3 +57,47 @@ def test_tan2023_runs_and_is_plausible():
     summer = r[r.index.month.isin([6, 7])]
     assert 4 < summer.GPP.mean() < 15 and 1 < summer.ET.mean() < 5
     assert et.registry.get("tan2023").timestep == "weekly"
+
+
+def test_pm_jpl_components_and_ramps():
+    X = summer_forcing()
+    r = et.aet.pm_jpl(X.tmean, X.tmean - 5, X.rh, X.rn, X.fapar, full=True)
+    assert (r.ET <= r[["T", "Ei", "Es"]].sum(axis=1) + 1e-9).all()   # capped at Rn
+    cold = et.aet.pm_jpl(X.tmean, X.tmean * 0 - 10, X.rh, X.rn, X.fapar, full=True)
+    assert cold["T"].sum() < 0.2 * r["T"].sum()             # stomata shut, cuticular flux remains
+    assert set(et.aet.mod16.BIOMES) >= {"ENF", "DBF", "GRA", "CRO"}
+
+
+def test_surface_temperature_inverts_stefan_boltzmann():
+    ts = 25.0
+    lw_in = 350.0
+    lw_out = 0.98 * 5.67e-8 * (ts + 273.15) ** 4 + 0.02 * lw_in
+    assert et.aet.surface_temperature(lw_out, lw_in) == pytest.approx(ts)
+
+
+def test_stic_wet_vs_dry_surface():
+    idx = pd.date_range("2022-07-01 12:00", periods=2, freq="30min")
+    ta, rh, rn = pd.Series(25.0, idx), pd.Series(50.0, idx), pd.Series(500 * 0.0864, idx)
+    wet = et.aet.stic(pd.Series(24.0, idx), ta, rh, rn, full=True)   # cool surface: wet
+    dry = et.aet.stic(pd.Series(35.0, idx), ta, rh, rn, full=True)   # hot surface: dry
+    assert (wet.M > dry.M).all() and (wet.ET > dry.ET).all()
+    assert (dry.EF < wet.EF).all()
+
+
+def test_tseb_pt_closes_energy_and_responds_to_tsurf():
+    idx = pd.date_range("2022-07-01 12:00", periods=3, freq="30min")
+    ta, rh, u, rn = (pd.Series(v, idx) for v in (25.0, 50.0, 3.0, 500 * 0.0864))
+    r = [et.aet.tseb_pt(pd.Series(t, idx), ta, rh, u, rn, 3.0, canopy_height=1.0, wind_height=3.0, full=True)
+         for t in (26.0, 32.0)]
+    assert (r[0].ET > r[1].ET).all()                             # hotter surface -> less ET
+    assert ((r[1]["T"] + r[1].Es) <= 500 * 0.0864 / 2.44 + 1e-9).all()
+
+
+def test_catalogue_and_info(capsys):
+    cat = et.catalogue()
+    assert {"inputs", "timestep", "params", "returns"} <= set(cat.columns)
+    assert "tsurf" in cat.loc["stic", "inputs"] and "half-hourly" in cat.loc["stic", "timestep"]
+    assert "stic" in et.catalogue(timestep="half-hourly").index
+    assert "pm_fao56" in et.catalogue(needs={"tmean", "wind", "rs", "rh", "elevation", "lat"}).index
+    et.info("pt_jpl")
+    assert "fapar" in capsys.readouterr().out

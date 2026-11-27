@@ -29,6 +29,8 @@ COLUMNS = {
     "fapar": "fraction of absorbed photosynthetically active radiation [-]",
     "ppfd": "photosynthetic photon flux density [mol m-2 d-1]",
     "co2": "CO2 mole fraction [umol mol-1]",
+    "tsurf": "radiometric surface temperature [°C]",
+    "lai": "leaf area index [m2 m-2]",
 }
 
 ATTRS = {
@@ -37,6 +39,8 @@ ATTRS = {
     "lon": "longitude [°]",
     "elevation": "elevation [m a.s.l.]",
     "wind_height": "original wind measurement height [m]",
+    "canopy_height": "canopy height [m]",
+    "biome": "IGBP land-cover class, e.g. 'ENF' (MOD16 parameters)",
     "source": "data source",
     "station_id": "station identifier",
     "name": "station name",

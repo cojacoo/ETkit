@@ -165,6 +165,16 @@ _ = [
            ("tan_towards_2023", "wang_towards_2017", "stocker_p-model_2020"), ("pm",),
            params=("et_pet",), bounds={"et_pet": (0.1, 1.0)}, timestep="weekly",
            surface="vegetation (fAPAR, CO2)"),
+    Method("pm_jpl", aet.pm_jpl, "AET", "ecophysiological", 2011, ("mu_improvements_2011",), ("pm",),
+           params=("cl",), bounds={"cl": (0.0005, 0.02)}, timestep="daily or half-hourly",
+           surface="vegetation (fAPAR, biome)"),
+    # --- thermal: radiometric surface temperature (instantaneous) ---
+    Method("stic", aet.stic, "AET", "thermal", 2014, ("mallick_surface_2014", "mallick_reintroducing_2015"),
+           ("pm", "priestley_taylor"), params=("alpha",), bounds={"alpha": (0.5, 2.0)},
+           timestep="half-hourly (instantaneous)"),
+    Method("tseb_pt", aet.tseb_pt, "partition", "thermal", 1995, ("norman_source_1995", "kustas_evaluation_1999"),
+           ("priestley_taylor",), params=("alpha",), bounds={"alpha": (0.5, 2.0)},
+           timestep="half-hourly (instantaneous)", surface="vegetation (LAI, canopy height)"),
     # --- Budyko curves (long-term water balance) ---
     Method("budyko", aet.budyko.budyko, "AET", "budyko", 1974,
            ("budyko_climate_1974",), timestep="long-term"),
@@ -265,3 +275,77 @@ def genealogy():
     """Ancestry edges (parent, child) between registered methods."""
     return pd.DataFrame([(p, m.name) for m in METHODS.values() for p in m.parents],
                         columns=["parent", "child"])
+
+
+# ---------------------------------------------------------------------------
+# Navigation: what does each method need, at which time step, what does it return?
+# ---------------------------------------------------------------------------
+
+UNITS = {**COLUMNS, **ATTRS,
+         "nn": "maximum possible sunshine duration [h]", "rso": "clear-sky solar radiation [MJ m-2 d-1]",
+         "tdew": "dew-point temperature [°C]", "py": "percentage of annual daytime hours [-] (Blaney-Criddle)"}
+RETURNS = {
+    "PET": "Series [mm d-1]",
+    "AET": "Series [mm d-1] (full=True: DataFrame of components, where available)",
+    "partition": "DataFrame of ET components [mm d-1]",
+    "E": "Series, soil evaporation [mm d-1]",
+    "Ei": "Series, interception [mm d-1]",
+    "index": "Series or DataFrame, dimensionless index",
+}
+
+
+def _unit(name):
+    text = UNITS.get(name, "")
+    return text[text.find("["):] if "[" in text else ""
+
+
+def catalogue(kind=None, family=None, timestep=None, needs=None):
+    """One row per method: inputs with units, time step, free parameters, output.
+
+    Filters: ``kind`` ("PET", "AET", "partition", "E", "Ei", "index"),
+    ``family`` (e.g. "radiation", "thermal"), ``timestep`` (substring, e.g.
+    "daily", "monthly", "half-hourly") and ``needs`` (available inputs, as in
+    :func:`query`).
+
+    >>> et.catalogue(kind="AET", timestep="half-hourly")
+    >>> et.catalogue(needs={"tmean", "rh", "rs", "wind", "elevation", "lat"})
+    """
+    rows = []
+    for m in METHODS.values():
+        if (kind and m.kind != kind) or (family and m.family != family) \
+                or (timestep and timestep not in m.timestep) or (needs is not None and not m.runs_with(needs)):
+            continue
+        rows.append(dict(
+            name=m.name, kind=m.kind, family=m.family, timestep=m.timestep,
+            inputs=", ".join(f"{d} {_unit(d)}".strip() for d in m.drivers["required"]),
+            one_of=" | ".join("/".join(g) for g in m.any_of),
+            optional=", ".join(m.drivers["optional"]),
+            params=", ".join(f"{k}={v}" for k, v in m.defaults.items()),
+            returns=RETURNS.get(m.kind, ""), reference=", ".join(m.reference)))
+    return pd.DataFrame(rows).set_index("name") if rows else pd.DataFrame()
+
+
+def info(name):
+    """Readable sheet of one method: inputs with units, time step, parameters, how to call it."""
+    m = get(name)
+    doc = " ".join((inspect.getdoc(m.func) or "").split("\n\n")[0].split())
+    lines = [f"{m.name}  ({m.kind}, {m.family}, {m.year})", f"  {doc}",
+             f"  time step : {m.timestep}", f"  returns   : {RETURNS.get(m.kind, '')}", "  inputs    :"]
+    lines += [f"    {d:<14} {UNITS.get(d, '')}" for d in m.drivers["required"]]
+    if m.any_of:
+        lines.append("  one of each group: " + "; ".join(" / ".join(g) for g in m.any_of))
+    if m.drivers["optional"]:
+        lines.append("  optional  :")
+        lines += [f"    {d:<14} {UNITS.get(d, '')}" for d in m.drivers["optional"]]
+    if m.defaults:
+        b = m.bounds or {}
+        lines.append("  free parameters (fit): " + ", ".join(
+            f"{k}={v}" + (f" in {b[k]}" if k in b else "") for k, v in m.defaults.items()))
+    if m.calibrated:
+        lines.append(f"  calibrated for: {m.calibrated}")
+    lines.append(f"  references: {', '.join(m.reference)}")
+    est = {"PET": "PET", "AET": "AET"}.get(m.kind)
+    lines.append(f"  call      : et.{est}('{m.name}').predict(df)" if est
+                 else f"  call      : et.forcing.call({m.func.__module__.replace('etkit', 'et')}.{m.func.__name__}, df)")
+    text = "\n".join(lines)
+    print(text)
