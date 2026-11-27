@@ -11,13 +11,19 @@
 # | ESI | **actual ET / PET** | which AET model? |
 #
 # Sheffield, Wood & Roderick (2012, Nature 491, 435–438) showed that the choice of PET alone can
-# turn a global drying trend into no trend. Here we test that at one station, and check the indices
-# against an independent quantity: **soil moisture** (DWD AMBAV, grass on loam).
+# turn a global drying trend into no trend. Here we test that near Tharandt (Saxony) and check the
+# indices against **measurements**: soil water content and eddy-covariance ET at the ICOS station
+# DE-Tha. (DWD's soil-moisture products are model output, so they cannot serve as an independent check.)
+#
+# **Two data sets, two jobs**
+# - *Indices* need a long record for their statistics: DWD station Dresden-Klotzsche (22 km from the
+#   tower), 1991–2026.
+# - *Checks* need measurements: ICOS DE-Tha, 2021–2026, spruce forest.
 #
 # **You will learn to**
 # - build the same index with different PET methods and quantify the spread,
 # - open scPDSI's black box: its water balance, its actual ET and its soil storage,
-# - test indices and their ET against soil moisture, and choose defensibly.
+# - test indices and their ET against measured soil water and ET, and choose defensibly.
 
 # %% INCLUDE _setup
 
@@ -25,46 +31,86 @@
 # ## 1 Your choices
 
 # %%
-STATION = "Chemnitz"
-PERIOD = ("1991-01-01", "2025-12-31")      # indices are standardised over this whole period
+# --- long record for the indices (DWD) --------------------------------------------------
+STATION = "Dresden-Klotzsche"           # full variable set; "Dippoldiswalde-Reinberg" is closer (11 km) but has no radiation/wind
+PERIOD = ("1991-01-01", "2026-08-31")   # indices are standardised over this period
 PET_METHODS = ["pm_fao56", "penman", "priestley_taylor", "makkink", "turc_wendling",
                "hargreaves", "thornthwaite", "oudin", "haude"]
-SPEI_SCALE = 3                            # accumulation period [months]
-AWC_VALUES = [50, 100, 150, 250]          # soil water capacities tested for scPDSI [mm]
-AWC = 150                                 # AWC used in the figures [mm]
-SOIL_MOISTURE = "sm_grass_loam"           # AMBAV soil moisture used as the independent check
-REFERENCE_AET = "aet_grass_loam"          # AMBAV actual ET, for the Palmer ET check
-AET_MODELS = ["szilagyi", "morton_crae", "lascam"]   # AET models for ESI (lascam = MARRMoT evap_19)
-DROUGHT = ("2018-04-01", "2020-10-31")    # an event to look at
+SPEI_SCALES = [1, 3, 6, 12]             # accumulation periods [months]
+SPEI_SCALE = 3                          # the one used in the main figures
+AWC_VALUES = [50, 100, 150, 250]        # soil water capacities tested for scPDSI [mm]
+AWC = 100                               # AWC used in the main figures [mm]
+AET_MODELS = ["szilagyi", "morton_crae", "lascam"]   # AET models for the Palmer and ESI checks
+
+# --- measurements for the checks (ICOS DE-Tha) ------------------------------------------
+ICOS_FLUXES = DATA / "ICOSETC_DE-Tha_FLUXES_INTERIM_L2.zip"
+ICOS_METEO = DATA / "ICOSETC_DE-Tha_METEOSENS_INTERIM_L2.zip"
+CHECK = ("2021-01-01", "2026-08-31")    # period with ICOS data
+SWC_LEVEL = "swc_mean"                  # mean of the four levels, or swc_level1 (shallowest) … swc_level4 (deepest)
+MIN_DAYS = 15                           # valid days needed for a monthly value
+DROUGHT = ("2022-05-01", "2022-10-31")  # a dry summer inside the check period
 
 # %% [markdown]
 # ## 2 Data
 #
-# Daily DWD weather (same preparation as notebook 11) and AMBAV output; everything is analysed
-# as monthly values.
+# ### 2.1 Long record for the indices (DWD)
 
 # %%
 full = et.forcing.dwd.daily(STATION, start=PERIOD[0], end=PERIOD[1])
-ambav = et.forcing.dwd.ambav(STATION, start=PERIOD[0], end=PERIOD[1])
 site = full.attrs
 full["rs"] = full.rs.fillna(et.calc_rad_sol_in(full.n, site["lat"]))
 full["pressure"] = full.pressure.fillna(et.calc_press(site["elevation"]))
 X = full[["tmean", "tmax", "tmin", "rh", "wind", "rs", "n", "pressure", "precip"]].interpolate(limit=5)
 X.attrs = site
-monthly_sum = lambda s: s.resample("MS").sum(min_count=25)
-P = monthly_sum(X.precip)
+P = X.precip.resample("MS").sum(min_count=25)
 print(f"{site['name']}: {X.index[0].date()} to {X.index[-1].date()}, mean P {P.resample('YS').sum().mean():.0f} mm/a")
 
 # %% [markdown]
-# **The independent check: soil-moisture anomalies.** AMBAV soil moisture (in % of available water)
-# is standardised per calendar month, so that it is comparable with the indices (0 = normal for that month).
+# ### 2.2 Measurements for the checks (ICOS DE-Tha)
+#
+# `et.forcing.icos.etc_l2` gives daily soil water content at four depth levels (each the mean
+# over four profiles) and ET from eddy covariance (`et_obs_ebc`: gap-filled, energy balance closed).
+# Data citation (CC BY 4.0): ICOS RI et al. (2026), Ecosystem final quality (L2) product,
+# INTERIM release 2026-2, https://doi.org/10.18160/JX1S-VXZQ
 
 # %%
-sm = ambav[SOIL_MOISTURE].resample("MS").mean()
-sm_anomaly = (sm - sm.groupby(sm.index.month).transform("mean")) / sm.groupby(sm.index.month).transform("std")
-fig = px.area(sm_anomaly, labels={"value": "standardised anomaly", "index": ""},
-              title=f"Soil-moisture anomaly ({SOIL_MOISTURE}, AMBAV)")
-fig.update_layout(showlegend=False)
+tha = et.forcing.icos.etc_l2(ICOS_FLUXES, ICOS_METEO, 50.962597, 13.565333, 388.0).loc[CHECK[0]:CHECK[1]]
+
+def monthly_mean(s, k=MIN_DAYS):
+    """Monthly mean of a daily series, NaN if fewer than k valid days."""
+    return s.resample("MS").mean().where(s.notna().resample("MS").sum() >= k)
+
+swc = pd.DataFrame({c: monthly_mean(tha[c]) for c in tha.filter(like="swc_level")})
+swc["swc_mean"] = swc.mean(axis=1, skipna=False)          # profile-and-depth mean, the default check
+et_obs = monthly_mean(tha.et_obs_ebc) * swc.index.days_in_month          # mm per month
+fig = px.line(swc, labels={"value": "soil water content [vol-%]", "index": "", "variable": "depth level"},
+              title="Measured soil water at DE-Tha (monthly means)")
+fig.show()
+
+# %% [markdown]
+# **The check quantity: soil-water anomaly.** With only ~5 years we cannot standardise per calendar
+# month as the indices do. Instead we remove the mean seasonal cycle and divide by the standard
+# deviation of what remains: 0 means "normal for this month", negative means drier.
+
+# %%
+def anomaly(s):
+    deseasonal = s - s.groupby(s.index.month).transform("mean")
+    return deseasonal / deseasonal.std()
+
+swc_anomaly = swc.apply(anomaly)
+sm_anomaly = swc_anomaly[SWC_LEVEL]
+print(f"months with soil water ({SWC_LEVEL}): {sm_anomaly.notna().sum()}; with ET: {et_obs.notna().sum()}")
+
+# %% [markdown]
+# **Caveat: station vs tower.** The indices use precipitation at Dresden-Klotzsche, the soil at the
+# tower receives its own. How similar are they?
+
+# %%
+p_tower = tha.precip.resample("MS").sum(min_count=MIN_DAYS)
+p_both = pd.DataFrame({f"DWD {site['name']}": P, "ICOS tower": p_tower}).loc[CHECK[0]:CHECK[1]].dropna()
+fig = px.scatter(p_both, x=p_both.columns[0], y="ICOS tower", labels={"value": "mm/month"},
+                 title=f"Monthly precipitation, station vs tower (r = {p_both.corr().iloc[0, 1]:.2f})")
+fig.add_shape(type="line", x0=0, y0=0, x1=p_both.max().max(), y1=p_both.max().max(), line=dict(dash="dash", color="grey"))
 fig.show()
 
 # %% [markdown]
@@ -76,12 +122,12 @@ fig.show()
 # %%
 pet_daily = pd.DataFrame({m: et.PET(m).predict(X) for m in PET_METHODS}, index=X.index)
 pet = pet_daily.resample("MS").sum(min_count=25)
-annual = pet.resample("YS").sum()
+annual = pet.loc[:"2025"].resample("YS").sum()
 trend = annual.apply(lambda s: np.polyfit(s.index.year, s.values, 1)[0] * 10)
 summary = pd.DataFrame({"mean PET [mm/a]": annual.mean(), "trend [mm/decade]": trend,
                         "family": et.registry.query().family.reindex(PET_METHODS)})
 fig = px.bar(summary.reset_index(names="method"), x="method", y="trend [mm/decade]", color="family",
-             hover_data=["mean PET [mm/a]"], title=f"Trend of annual PET {PERIOD[0][:4]}–{PERIOD[1][:4]}")
+             hover_data=["mean PET [mm/a]"], title=f"Trend of annual PET 1991–2025, {site['name']}")
 fig.show()
 summary.round(0)
 
@@ -89,162 +135,198 @@ summary.round(0)
 # ## 4 SPEI with every PET
 #
 # SPEI standardises the accumulated climatic water balance P − PET (Vicente-Serrano et al. 2010).
+# All indices are computed on the whole record and then compared with the measurements in the check period.
 
 # %%
-spei = pd.DataFrame({m: et.indices.compute_spei(P, pet[m], scale=SPEI_SCALE) for m in PET_METHODS})
-spi = et.indices.compute_spi(P, scale=SPEI_SCALE)
+spei = {(m, k): et.indices.compute_spei(P, pet[m], scale=k) for m in PET_METHODS for k in SPEI_SCALES}
+spei = pd.DataFrame(spei)
+spei.columns.names = ["pet", "scale"]
+spi = pd.DataFrame({k: et.indices.compute_spi(P, scale=k) for k in SPEI_SCALES})
+s3 = spei.xs(SPEI_SCALE, axis=1, level="scale").loc[CHECK[0]:CHECK[1]]
 
 fig = go.Figure()
-fig.add_scatter(x=spei.index, y=spei.max(axis=1), line=dict(width=0), showlegend=False, hoverinfo="skip")
-fig.add_scatter(x=spei.index, y=spei.min(axis=1), fill="tonexty", fillcolor="rgba(37,125,224,0.25)",
-                line=dict(width=0), name="range of all PET methods")
-for m, c in [("pm_fao56", COLORS[0]), ("thornthwaite", COLORS[1])]:
-    fig.add_scatter(x=spei.index, y=spei[m], name=f"SPEI-{SPEI_SCALE}, {m}", line=dict(color=c, width=1.5))
-fig.add_scatter(x=spi.index, y=spi, name=f"SPI-{SPEI_SCALE} (no ET)", line=dict(color="black", width=1, dash="dot"))
+fig.add_scatter(x=s3.index, y=s3.max(axis=1), line=dict(width=0), showlegend=False, hoverinfo="skip")
+fig.add_scatter(x=s3.index, y=s3.min(axis=1), fill="tonexty", fillcolor="rgba(37,125,224,0.25)",
+                line=dict(width=0), name=f"SPEI-{SPEI_SCALE}, range of all PET methods")
+fig.add_scatter(x=s3.index, y=s3["pm_fao56"], name=f"SPEI-{SPEI_SCALE}, pm_fao56", line=dict(color=COLORS[0]))
+fig.add_scatter(x=sm_anomaly.index, y=sm_anomaly, name=f"measured soil-water anomaly ({SWC_LEVEL})",
+                mode="lines+markers", line=dict(color="black", width=2))
 fig.add_vrect(x0=DROUGHT[0], x1=DROUGHT[1], fillcolor="grey", opacity=0.12, line_width=0)
-fig.update_layout(title=f"SPEI-{SPEI_SCALE}: the band is the PET-method uncertainty", yaxis_title="index")
+fig.update_layout(title="SPEI (DWD station) vs measured soil water (ICOS tower)", yaxis_title="index / anomaly")
 fig.show()
 
 # %% [markdown]
-# ## 5 scPDSI with every PET and every AWC
+# ## 5 Which index time scale matches which soil depth?
+#
+# Correlation of SPI and SPEI (FAO-56 PET) at each accumulation period with the measured anomaly
+# at each depth level. Deeper soil integrates over longer periods. We use the mean over all levels
+# as the default check, not the best-matching level: choosing the level that agrees best would be
+# cherry-picking.
+
+# %%
+def corr_with(series, target):
+    both = pd.concat([pd.Series(np.asarray(series, float), index=series.index), target], axis=1).dropna()
+    return both.corr().iloc[0, 1] if len(both) > 10 else np.nan
+
+rows = {}
+for k in SPEI_SCALES:
+    rows[f"SPI-{k}"] = {lvl: corr_with(spi[k], swc_anomaly[lvl]) for lvl in swc_anomaly}
+    rows[f"SPEI-{k} (pm_fao56)"] = {lvl: corr_with(spei[("pm_fao56", k)], swc_anomaly[lvl]) for lvl in swc_anomaly}
+fig = px.imshow(pd.DataFrame(rows).T.round(2), text_auto=True, color_continuous_scale="Blues", aspect="auto",
+                labels={"x": "depth level (1 = shallowest)", "y": "", "color": "r"},
+                title="Correlation with the measured soil-water anomaly")
+fig.show()
+
+# %% [markdown]
+# ## 6 scPDSI with every PET and every AWC
 #
 # The self-calibrating Palmer index (Wells et al. 2004) runs a monthly two-layer soil bucket of
-# capacity AWC. PET is the demand on that bucket. Palmer (1965) used Thornthwaite.
+# capacity AWC, with PET as the demand. Palmer (1965) used Thornthwaite.
 
 # %%
 scpdsi = {(m, awc): et.indices.compute_scpdsi(P, pet[m], awc_mm=awc)["scpdsi"]
           for m in PET_METHODS for awc in AWC_VALUES}
 scpdsi = pd.DataFrame(scpdsi)
 scpdsi.columns.names = ["pet", "awc"]
-
-r_sm = scpdsi.apply(lambda s: s.corr(sm_anomaly)).unstack("awc")
+r_sm = scpdsi.apply(lambda s: corr_with(s, sm_anomaly)).unstack("awc")
 fig = px.imshow(r_sm.round(2), text_auto=True, color_continuous_scale="Blues", aspect="auto",
                 labels={"x": "AWC [mm]", "y": "PET method", "color": "r"},
-                title="scPDSI vs soil-moisture anomaly: correlation for every PET × AWC")
+                title=f"scPDSI vs measured soil-water anomaly ({SWC_LEVEL}) for every PET × AWC")
 fig.show()
 
 # %% [markdown]
 # **What to look for:** does the PET method or the AWC matter more? A row that stays dark across
 # all AWC means a robust PET choice; a strong left-right gradient means the soil parameter dominates.
 #
-# ## 6 Inside scPDSI: its water balance and its actual ET
+# ## 7 Inside scPDSI: its actual ET and its soil water, against measurements
 #
-# `et.indices.palmer_water_balance` returns the bucket that scPDSI runs internally. Two checks
-# against independent data:
-# 1. **Palmer's actual ET** against AMBAV actual ET and our own AET models,
-# 2. **Palmer's soil storage** against AMBAV soil moisture.
+# `et.indices.palmer_water_balance` returns the bucket that scPDSI runs internally. Two checks:
+# 1. **Palmer's actual ET** against eddy-covariance ET at the tower and against our AET models,
+# 2. **Palmer's soil storage** against the measured soil water content.
+#
+# Keep in mind: the tower stands in a spruce forest, the DWD station on open land; forest ET is
+# typically higher. A gap of tens of mm is expected, a factor is not.
 
 # %%
 palmer = {m: et.indices.palmer_water_balance(P, pet[m], awc_mm=AWC) for m in PET_METHODS}
 
-aet_ref = ambav[REFERENCE_AET].resample("MS").sum()
 Xm = X.resample("MS").mean()
 Xm.attrs = site
-days = lambda s: s * s.index.days_in_month
-bucket = et.Pipeline(et.PET("pm_fao56"), et.AET("lascam")).fit(X.loc[:"2010"], ambav[REFERENCE_AET].loc[:"2010"])
+days = lambda s: s.mul(s.index.days_in_month, axis=0)          # mm/d -> mm/month
+tower_cal = slice(CHECK[0], "2023-12-31")                       # the lascam bucket is calibrated to tower ET here
+bucket = et.Pipeline(et.PET("pm_fao56"), et.AET("lascam")).fit(X.loc[tower_cal], tha.et_obs_ebc.loc[tower_cal])
 our_aet = pd.DataFrame({
     "szilagyi (CR)": days(pd.Series(et.AET("szilagyi").predict(Xm), index=Xm.index)).fillna(0),
     "morton_crae (CR)": days(pd.Series(et.AET("morton_crae").predict(Xm), index=Xm.index)),
-    "lascam bucket (calibrated to 1991-2010)": pd.Series(bucket.predict(X), index=X.index).resample("MS").sum(),
+    "lascam bucket (calibrated to tower ET 2021-23)": pd.Series(bucket.predict(X), index=X.index).resample("MS").sum(),
 })
+ck = slice(CHECK[0], CHECK[1])
+per_year = lambda s: s.loc[ck].where(et_obs.notna()).mean() * 12      # mean over months with tower ET, per year
 
 checks = pd.DataFrame({
-    m: {"PET [mm/a]": pet[m].resample("YS").sum().mean(),
-        "Palmer AET [mm/a]": w.aet.resample("YS").sum().mean(),
-        "r(Palmer AET, AMBAV AET), monthly": w.aet.corr(aet_ref),
-        "r(Palmer storage, AMBAV soil moisture)": w.storage.corr(sm),
-        "r(scPDSI, soil-moisture anomaly)": scpdsi[(m, AWC)].corr(sm_anomaly)}
+    m: {"PET [mm/a]": pet[m].loc[ck].mean() * 12,
+        "AET [mm/a] (tower months)": per_year(w.aet),
+        "r(AET, tower ET), monthly": corr_with(w.aet.loc[ck], et_obs),
+        "r(storage, measured soil water)": corr_with(w.storage.loc[ck], swc[SWC_LEVEL]),
+        "r(scPDSI, soil-water anomaly)": corr_with(scpdsi[(m, AWC)].loc[ck], sm_anomaly)}
     for m, w in palmer.items()}).T
-checks.loc["AMBAV (reference)", "Palmer AET [mm/a]"] = aet_ref.resample("YS").sum().mean()
+checks.index = [f"Palmer, PET = {m}" for m in checks.index]
 for name, s in our_aet.items():
-    checks.loc[name, "Palmer AET [mm/a]"] = s.resample("YS").sum().mean()
-    checks.loc[name, "r(Palmer AET, AMBAV AET), monthly"] = s.corr(aet_ref)
+    checks.loc[name, ["AET [mm/a] (tower months)", "r(AET, tower ET), monthly"]] = [per_year(s), corr_with(s.loc[ck], et_obs)]
+checks.loc["ICOS tower (measured)", "AET [mm/a] (tower months)"] = et_obs.mean() * 12
 checks.round(2)
 
-# %% [markdown]
-# Rows above the line are scPDSI with different PET; the last rows are independent AET models in
-# the same columns, for comparison (their "Palmer AET" column holds their own AET).
-
 # %%
-seasonal = pd.DataFrame({f"Palmer ({m})": w.aet for m, w in palmer.items() if m in ("pm_fao56", "thornthwaite", "hargreaves")})
-seasonal = seasonal.join(our_aet).assign(**{"AMBAV": aet_ref})
+seasonal = pd.DataFrame({f"Palmer ({m})": w.aet.loc[ck] for m, w in palmer.items() if m in ("pm_fao56", "thornthwaite", "haude")})
+seasonal = seasonal.join(our_aet.loc[ck]).assign(**{"ICOS tower ET (measured)": et_obs})
+seasonal = seasonal.where(et_obs.notna(), axis=0)
 seasonal = seasonal.groupby(seasonal.index.month).mean()
-fig = px.line(seasonal, markers=True, labels={"value": "AET [mm/month]", "index": "month", "variable": ""},
-              title="Actual ET inside scPDSI vs AET models: mean seasonal cycle")
+fig = px.line(seasonal, markers=True, labels={"value": "ET [mm/month]", "index": "month", "variable": ""},
+              title="Actual ET inside scPDSI and of the AET models vs measured ET (mean seasonal cycle)")
 fig.show()
 
 # %%
 w = palmer["pm_fao56"]
+rel = lambda s: (s - s.min()) / (s.max() - s.min())
 fig = go.Figure()
-fig.add_scatter(x=w.index, y=w.storage / AWC, name=f"Palmer storage / AWC (PET = pm_fao56, AWC = {AWC} mm)")
-fig.add_scatter(x=sm.index, y=sm / sm.max(), name=f"AMBAV {SOIL_MOISTURE} (scaled to its maximum)")
+fig.add_scatter(x=w.loc[ck].index, y=w.storage.loc[ck] / AWC, name=f"Palmer storage / AWC (PET = pm_fao56, AWC = {AWC} mm)")
+fig.add_scatter(x=swc.index, y=rel(swc[SWC_LEVEL]), name=f"measured soil water, {SWC_LEVEL} (min-max scaled)",
+                mode="lines+markers", line=dict(color="black"))
 fig.add_vrect(x0=DROUGHT[0], x1=DROUGHT[1], fillcolor="grey", opacity=0.12, line_width=0)
-fig.update_layout(title="The soil water inside scPDSI vs a soil-water model", yaxis_title="relative wetness [-]")
+fig.update_layout(title="The soil water inside scPDSI vs measured soil water", yaxis_title="relative wetness [-]")
 fig.show()
 
 # %% [markdown]
 # **What to look for**
-# - Palmer's bucket evaporates the surface inch at the potential rate. With a high PET it gives
-#   too much summer AET and empties too fast; with a low PET the bucket barely dries.
-# - The PET that makes Palmer's AET closest to AMBAV and to the independent AET models is the
-#   most defensible input for scPDSI at this site, whatever its own name.
-# - If *all* PET methods give a Palmer AET well above the AET models, the bucket itself is the
-#   problem (too little runoff and deep drainage in a humid climate), not the PET.
+# - Palmer's bucket evaporates its 1-inch surface layer at the potential rate. With a high PET it
+#   gives too much summer ET and empties too fast; with a low PET it barely dries.
+# - The PET that brings Palmer's ET closest to the tower (and to the AET models) is the most
+#   defensible input for scPDSI here.
+# - If *all* PET methods give a Palmer ET far from the measurement, the bucket itself is the problem.
 #
-# ## 7 ESI from our AET models
+# ## 8 ESI: from models and from the measurement
 #
-# The Evaporative Stress Index (Anderson et al. 2011) is the standardised anomaly of AET/PET.
-# AET from different models gives different stress signals.
+# The Evaporative Stress Index (Anderson et al. 2011) is the anomaly of AET/PET. With eddy
+# covariance we can compute an **observed** ESI and see which model reproduces it.
+# Same short-record anomaly definition as for the soil water.
 
 # %%
-pet_fao_m = pet["pm_fao56"]
-esi = pd.DataFrame({name: et.indices.esi(s, pet_fao_m, scale=1) for name, s in our_aet.items()})
-esi["AMBAV AET / AMBAV PET"] = et.indices.esi(aet_ref, ambav["pet_fao"].resample("MS").sum(), scale=1)
-fig = px.line(esi.loc["2015":], labels={"value": "ESI", "index": "", "variable": "AET from"},
-              title="ESI-1 with AET from different models")
+pet_ref = pet["pm_fao56"].loc[ck]
+ratio = pd.DataFrame({name: s.loc[ck] / pet_ref for name, s in our_aet.items()})
+ratio["observed (tower ET / PET)"] = et_obs / pet_ref
+warm = ratio.index.month.isin(range(4, 11))           # ET/PET is meaningless when PET is ~0 (winter)
+esi = ratio[warm].apply(anomaly).reindex(ratio.index)
+fig = px.line(esi, markers=True, labels={"value": "ESI (anomaly of AET/PET)", "index": "", "variable": "AET from"},
+              title="ESI, April–October, from models and from the measurement")
 fig.add_vrect(x0=DROUGHT[0], x1=DROUGHT[1], fillcolor="grey", opacity=0.12, line_width=0)
 fig.show()
+pd.DataFrame({"r with observed ESI": esi.corr()["observed (tower ET / PET)"],
+              "r with soil-water anomaly": esi.apply(lambda s: corr_with(s, sm_anomaly))}).round(2)
 
 # %% [markdown]
-# ## 8 Synthesis: which index variant tracks the soil?
+# ## 9 Synthesis: which index variant tracks the measured soil water?
 #
-# Every variant on two criteria: correlation with the soil-moisture anomaly (x) and the minimum
-# during the drought event (y, more negative = more severe). Colour = index; the labels name the
-# PET (SPEI, scPDSI) or AET model (ESI). The indices have different scales (scPDSI reaches −5,
+# Every variant on two criteria: correlation with the measured soil-water anomaly (x) and the
+# minimum during the dry summer (y, more negative = more severe). Colour = index; the labels name
+# the PET (SPEI, scPDSI) or AET model (ESI). The indices have different scales (scPDSI reaches −5,
 # SPEI about −3), so compare severities only *within* one index.
 
 # %%
 def row(kind, name, s):
     s = pd.Series(np.asarray(s, float), index=s.index)
-    return dict(index=kind, variant=name, r=s.corr(sm_anomaly), drought_min=s.loc[DROUGHT[0]:DROUGHT[1]].min())
+    return dict(index=kind, variant=name, r=corr_with(s.loc[ck], sm_anomaly),
+                drought_min=s.loc[DROUGHT[0]:DROUGHT[1]].min())
 
-rows = [row(f"SPEI-{SPEI_SCALE}", m, spei[m]) for m in PET_METHODS]
+rows = [row(f"SPEI-{SPEI_SCALE}", m, spei[(m, SPEI_SCALE)]) for m in PET_METHODS]
 rows += [row("scPDSI", m, scpdsi[(m, AWC)]) for m in PET_METHODS]
-rows += [row(f"SPI-{SPEI_SCALE}", "precipitation only", spi)]
-rows += [row("ESI-1", n, esi[n]) for n in esi]
+rows += [row(f"SPI-{SPEI_SCALE}", "precipitation only", spi[SPEI_SCALE])]
+rows += [row("ESI", n, esi[n]) for n in esi]
 synth = pd.DataFrame(rows)
 fig = px.scatter(synth, x="r", y="drought_min", color="index", text="variant", hover_name="variant",
-                 labels={"r": "correlation with soil-moisture anomaly", "drought_min": f"minimum {DROUGHT[0][:7]} … {DROUGHT[1][:7]}"},
-                 title="Index variants: agreement with the soil vs. drought severity", height=600)
+                 labels={"r": "correlation with measured soil-water anomaly", "drought_min": f"minimum {DROUGHT[0][:7]} … {DROUGHT[1][:7]}"},
+                 title="Index variants vs measured soil water (ICOS DE-Tha)", height=600)
 fig.update_traces(marker_size=10, textposition="top center", textfont_size=9)
 fig.show()
 synth.sort_values("r", ascending=False).round(2)
 
 # %% [markdown]
-# **A circularity to keep in mind:** the `lascam` bucket was calibrated to AMBAV actual ET, and
-# the check here is AMBAV soil moisture, i.e. the *same* model. Its high correlation is partly built
-# in. Only the CR models and the uncalibrated indices are independent of AMBAV.
-#
 # **Reading the synthesis**
-# - Variants on the right track the soil best. Is that the same PET for SPEI and for scPDSI?
-# - The vertical spread within one index is the uncertainty of "how severe was 2018–2020" that
+# - Variants on the right track the measured soil water best. Is that the same PET for SPEI and scPDSI?
+# - The vertical spread within one index is the uncertainty of "how severe was the dry summer" that
 #   comes only from the ET model.
-# - Temperature-based PET (Thornthwaite, Hargreaves, Oudin) often shows the strongest drying,
-#   the effect discussed by Sheffield et al. (2012).
+# - With ~5 years of measurements the correlations are uncertain (roughly ±0.15). Treat
+#   differences smaller than that as ties.
+# - Station and tower precipitation agree only moderately (section 2.2). That limits *every*
+#   index here, whatever the ET model: the soil at the tower responds to its own rain.
+# - The `lascam` bucket was calibrated to tower ET (2021–2023), so its ESI is not independent of the
+#   observed ESI in those years; its correlation with soil water still is.
 #
 # ## Try it yourself
-# 1. Set `SPEI_SCALE = 6` or `12`. Which scale correlates best with soil moisture?
-# 2. Use `SOIL_MOISTURE = "sm_grass_sand"` and `AWC_VALUES = [30, 60, 90]`. Does the best AWC follow the soil?
-# 3. Add `"romanenko"` and `"abtew"` to `PET_METHODS`, or calibrated versions (`et.PET(m).fit(...)`, notebook 05).
-#    Does calibrating PET to FAO-56 make the indices agree?
-# 4. Replace the AMBAV check by ICOS soil water content (notebook 11, section 13) for a forest.
+# 1. Change `SWC_LEVEL` to `swc_level1` and `swc_level4`, and `SPEI_SCALE` to 1 and 12. Does the best
+#    scale follow the depth?
+# 2. Set `STATION = "Dippoldiswalde-Reinberg"` (closer, but only temperature and humidity) and keep only
+#    `PET_METHODS = ["hargreaves", "thornthwaite", "oudin", "haude"]`. Does the closer station track the
+#    tower better?
+# 3. Calibrate a PET method to FAO-56 (notebook 05) before computing the indices. Do the indices then agree?
+# 4. Which AWC makes Palmer's storage track the measured soil water best? Is it physically plausible for
+#    a stony forest soil?

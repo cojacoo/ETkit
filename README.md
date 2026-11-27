@@ -177,7 +177,7 @@ interactive plotly figures and exercises:
 | 09 | PET from a climate projection: which methods are possible |
 | 10 | reproducing the pyet paper (benchmark, Europe grid, hindcast, projections) |
 | 11 | all ETkit methods at a DWD station; evaluation at daily and annual scale and their integration; driver importance; ICOS DE-Tha |
-| 12 | drought indices and the ET model inside them: SPEI/scPDSI with 9 PET methods, Palmer's internal ET vs AET models, ESI, check against soil moisture |
+| 12 | drought indices and the ET model inside them: SPEI/scPDSI with 9 PET methods (DWD Dresden-Klotzsche 1991–2026), Palmer's internal ET and storage, ESI; checked against measured soil water and eddy-covariance ET at ICOS DE-Tha |
 
 Sources (readable jupytext scripts) and the build command are in `docs/examples/src`.
 

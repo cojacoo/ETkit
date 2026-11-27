@@ -80,6 +80,7 @@ def test_icos_etc_l2_reader(tmp_path):
     assert d.et_obs_ebc.iloc[5] == pytest.approx(d.et_obs.iloc[5] * 180 / 150)  # (Rn-G)/(H+LE)
     assert d.rs.iloc[5] == pytest.approx(200 * 0.0864) and d.precip.iloc[5] == pytest.approx(4.8)
     assert d.et_cov.iloc[5] == pytest.approx(2 / 3)
+    assert d.swc_level1.iloc[5] == pytest.approx(20.0) and d.swc_level2.isna().all()   # only SWC_1_1_1 in the file
 
 
 def test_marrmot_names_and_burns_metadata():

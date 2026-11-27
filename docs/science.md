@@ -595,3 +595,38 @@ Inputs: P = 730, FAO-56 ETo = 735, φ = 1.01.
     (cf. Sheffield et al. 2012).
   - ESI from calibrated LASCAM reaches r = 0.83, but that is **circular**: it was calibrated to
     AMBAV AET and is checked against AMBAV soil moisture. ESI from the CR models: 0.35–0.47.
+
+### Notebook 12 re-based on measured data (ICOS DE-Tha) (2026-11-27)
+
+- **User correction:** DWD soil moisture (AMBAV) is model output, so it is no independent check.
+  All checks in notebook 12 now use ICOS DE-Tha measurements, 2021–2026:
+  - soil water content (4 profiles × 4 depth levels)
+  - eddy-covariance ET (`et_obs_ebc`)
+  - AMBAV is no longer used in notebook 12.
+- **Reader:** `forcing.icos.etc_l2` returns `swc_level1…4`, each the mean over the profiles at
+  that depth level. The depths themselves are in the ICOS site metadata; **TODO:** add them.
+- **Forcing for the indices:** DWD Dresden-Klotzsche (22.6 km, 228 m), 1991–2026, the nearest
+  station with radiation and wind. Dippoldiswalde-Reinberg is closer (11.5 km, 359 m) but
+  lacks wind, sunshine and radiation.
+  - Monthly P at the station vs the tower: r = 0.75. This limits every index check.
+- **Check anomaly:** with about 5 years we cannot standardise per calendar month. Instead we
+  remove the mean seasonal cycle and divide by the residual standard deviation.
+  - The default check is the mean over all four depth levels, not the best-matching level
+    (that would be cherry-picking).
+- **Results** (months with data, AWC = 100 mm):
+  - **ET** (months with tower ET):
+    - Palmer's internal ET is +18–22 % above the tower (611 mm a-1) for 8 of 9 PET methods.
+      Haude is the exception at +6 %.
+    - The CR models are within +3–9 % (Morton 630, Szilagyi 667). The calibrated LASCAM bucket
+      is at −5 %.
+    - This confirms the AMBAV-based finding: scPDSI's bucket overestimates ET here.
+  - Palmer storage vs measured soil water (seasonal cycle included): r = 0.61–0.77.
+  - **Anomaly correlations with soil water (depth mean):**
+    - SPEI-3: r = 0.53–0.58 for all PET methods; SPI-3: 0.55. The PET choice does not matter
+      for this check; precipitation dominates.
+    - scPDSI: 0.23–0.48, best with Haude and Priestley-Taylor, worst with Turc-Wendling and
+      Thornthwaite.
+    - ESI from the CR models: 0.42–0.47; observed ESI (tower ET/PET): 0.34.
+  - **Depth vs time scale:** SPI/SPEI-3 correlate best with the deeper levels 3–4
+    (r = 0.62–0.66). 1- and 12-month scales are weaker at every depth.
+  - Uncertainty: with about 46–68 months, correlations carry roughly ±0.15.

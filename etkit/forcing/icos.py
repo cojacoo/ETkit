@@ -58,11 +58,11 @@ def fluxnet(path, lat_deg=None, lon=None, elevation=None, le="LE_F_MDS"):
 def _read_nested(path, usecols):
     """CSV from a plain file, a zip, or an ICOS download zip that wraps a zip."""
     if not str(path).endswith(".zip"):
-        return pd.read_csv(path, usecols=usecols, na_values=[-9999])
+        return pd.read_csv(path, usecols=lambda c: c in usecols, na_values=[-9999])
     z = zipfile.ZipFile(path)
     csv = [n for n in z.namelist() if n.endswith(".csv") and not n.startswith("!")]
     if csv:
-        return pd.read_csv(z.open(csv[0]), usecols=usecols, na_values=[-9999])
+        return pd.read_csv(z.open(csv[0]), usecols=lambda c: c in usecols, na_values=[-9999])
     inner = [n for n in z.namelist() if n.endswith(".zip")][0]
     return _read_nested_bytes(z.read(inner), usecols)
 
@@ -105,6 +105,9 @@ def etc_l2(fluxes, meteo, lat_deg, lon, elevation, wind_height=None, min_cov=0.7
     fluxes: ``ICOSETC_<site>_FLUXES_INTERIM_L2`` (.csv or the ICOS .zip);
     meteo:  ``ICOSETC_<site>_METEOSENS_INTERIM_L2``.
     Uses the main sensors (suffix _1_1_1); G is the mean of the four plates.
+    Soil water content [%]: ``swc`` (main sensor) and ``swc_level1`` … ``swc_level4``,
+    the mean over the profiles at each depth level (1 = shallowest; the depths are in
+    the ICOS site metadata).
     Meteorology: daily means (sums for P) where ≥ ``min_cov`` of the
     half-hours are valid. Wind is the sonic WS at measurement height
     (``wind_height`` kept in attrs; convert before using 2 m methods).
@@ -118,8 +121,9 @@ def etc_l2(fluxes, meteo, lat_deg, lon, elevation, wind_height=None, min_cov=0.7
       et_cov      share of measured LE half-hours
     """
     flx = _hh_index(_read_nested(fluxes, ["TIMESTAMP_START", "LE", "H", "WS"]))
-    mcols = ["TIMESTAMP_START", "TA_1_1_1", "RH_1_1_1", "SW_IN_1_1_1", "NETRAD_1_1_1",
-             "PA_1_1_1", "P_1_1_1", "SWC_1_1_1"] + [f"G_{i}_1_1" for i in range(1, 5)]
+    swc_cols = [f"SWC_{p}_{d}_1" for p in range(1, 5) for d in range(1, 5)]
+    mcols = (["TIMESTAMP_START", "TA_1_1_1", "RH_1_1_1", "SW_IN_1_1_1", "NETRAD_1_1_1", "PA_1_1_1", "P_1_1_1"]
+             + [f"G_{i}_1_1" for i in range(1, 5)] + swc_cols)
     met = _hh_index(_read_nested(meteo, mcols))
     ta = met["TA_1_1_1"]
     df = pd.DataFrame({
@@ -136,6 +140,11 @@ def etc_l2(fluxes, meteo, lat_deg, lon, elevation, wind_height=None, min_cov=0.7
         "wind": _daily_mean(flx["WS"], min_cov),
         "swc": _daily_mean(met["SWC_1_1_1"], min_cov),
     })
+    # soil water content per depth level (ICOS index _P_D_1: profile P, depth level D, 1 = shallowest),
+    # averaged over the profiles that report it
+    for d in range(1, 5):
+        level = met[[c for c in swc_cols if c in met and c.split("_")[2] == str(d)]].mean(axis=1)
+        df[f"swc_level{d}"] = _daily_mean(level, min_cov)
     le, cov = _mdc_daily(flx["LE"])
     h, _ = _mdc_daily(flx["H"])
     df["et_obs"] = le * 0.0864 / LAMBDA
