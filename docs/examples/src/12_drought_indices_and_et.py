@@ -132,17 +132,20 @@ fig.show()
 summary.round(0)
 
 # %% [markdown]
-# **Sanity check: PET must not fall below measured ET.** The tower measures *actual* ET of a forest;
-# a potential rate below it is physically impossible. Count the months where that happens.
+# **Sanity check: PET must not fall below measured ET in summer.** The tower measures *actual* ET of
+# a forest. From May to September a potential rate below it is physically implausible. (In winter a
+# rough, wet spruce canopy can evaporate intercepted water faster than a grass-reference PET, so
+# winter months are excluded.)
 #
 # This check caught an input error: Haude's method needs the 14:00 temperature and humidity. Fed
-# with daily *means* (`haude`), it halves the vapour pressure deficit and drops below the tower ET in
-# about one month in five. `haude_daily` uses the daily proxies T14 ≈ tmax and e14 ≈ daily mean vapour
-# pressure. Swap `"haude_daily"` for `"haude"` in your choices to see the effect.
+# with daily *means* (`haude`), it halves the vapour pressure deficit and falls below the tower ET in
+# several summer months. `haude_daily` uses the daily proxies T14 ≈ tmax and e14 ≈ daily mean vapour
+# pressure. Swap `"haude"` for `"haude_daily"` in your choices to see the effect.
 
 # %%
 months = et_obs.dropna().index
-print("months with PET < measured tower ET (of", len(months), "):")
+months = months[months.month.isin(range(5, 10))]
+print("May-September months with PET < measured tower ET (of", len(months), "):")
 (pet.reindex(months).lt(et_obs[months], axis=0)).sum()
 
 # %% [markdown]
@@ -288,7 +291,11 @@ fig.show()
 # - Palmer's bucket evaporates its 1-inch surface layer at the potential rate. With a high PET it
 #   gives too much summer ET and empties too fast; with a low PET it barely dries.
 # - If *all* plausible PET methods give a Palmer ET above the measurement, the bucket itself is the
-#   problem: Palmer sets ET = PET in every month with P > PET.
+#   problem. Palmer's bucket drains only when it is full. Where annual PET exceeds P (here), it
+#   rarely fills, so runoff is almost zero and Palmer's AET ≈ P, whatever the PET. The real forest
+#   soil drains all year: the tower ET is only about 60–75 % of P.
+# - What scPDSI self-calibrates are the climatic characteristic K and the duration factors of the
+#   index recursion (Wells et al. 2004), not the soil store: AWC stays your choice.
 # - Beware of the PET that "fixes" Palmer's ET: a PET that is too low (e.g. Haude with daily means)
 #   compensates the bucket error. Right answer, wrong reason. Judge the PET first on its own (section 3).
 #

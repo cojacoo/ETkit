@@ -681,3 +681,48 @@ scPDSI and Palmer ET. Traced through reference data, aggregation window and calc
     a structural error of Palmer's bucket (ET = PET in every month with P > PET), not a PET
     error.
   - The CR models reach 594–630 mm a-1, and monthly r = 0.90–0.92 against the tower.
+
+## Second trace: Palmer's bucket and the tower reference (2026-11-27)
+
+The user questioned "Palmer's internal ET" and suspected more problems.
+
+- **Terms.**
+  - Palmer's two-layer bucket turns the given PET into an actual ET, called ET in Palmer (1965).
+    Its long-term mean, α = ET/PET per calendar month, sets the CAFEC demand α·PET.
+  - The self-calibration of Wells et al. (2004) does **not** adjust the soil store. It
+    recalibrates the climatic characteristic K and the duration factors p, q of
+    X_i = p·X_{i−1} + q·Z_i, so that the 2nd/98th percentiles reach −4/+4. AWC remains an input.
+- **Code: no error.** ETkit's port reproduces `climate_indices` 1.0.12:
+  - scPDSI, PDSI, PHDI, PMDI, Z-index, SPI-1/3/12 and SPEI-1/3/12 identical (max |Δ| < 0.001);
+  - test data: Dresden 1991–2025, FAO-56 PET, AWC 100 mm;
+  - the reference ran in a scratch venv, because numba refuses NumPy 2.5.
+- **Reference data: error found and fixed.** `etc_l2` computed the energy-balance closure ratio
+  (Rn − G)/(H + LE) per *day* and dropped days outside [0.5, 2].
+  - In winter, both terms are near zero, so `et_obs_ebc` covered only 8–37 % of the days in
+    Nov–Feb.
+  - No winter month passed the 15-day rule: the "annual" tower ET (611 mm a-1, earlier 569)
+    was the Mar–Oct mean × 12.
+  - **Fix:** the ratio from centred 31-day sums (FLUXNET2015 style). Where it is undefined or
+    outside [0.5, 2], the median ratio is used. New column `ebc_ratio`, median 1.15 (1.06–1.20).
+  - 58 of 60 months are now usable. Calendar-year tower ET (EBC): 391 (2022), 468 (2023) and
+    430 (2025) mm a-1, i.e. 60–75 % of P.
+- **Palmer's AET is too high for a structural reason.** The bucket drains (runoff) only when it
+  is full.
+  - Here annual PET (640–950) exceeds P (≈ 630), so the bucket rarely fills: Palmer runoff is
+    0–62 mm a-1 and AET ≈ P − ΔS, whatever the PET.
+  - The real soil drains all year.
+  - Over the months with tower ET: Palmer 529–606 mm a-1 for every PET, tower 460 (+15–32 %).
+    The CR models reach 422–472 (r = 0.95–0.96 monthly).
+  - The same mechanism explains the old "Haude is best" result: that Haude was the only PET
+    below P, so only it let the bucket spill.
+  - It also explains why scPDSI hardly depends on PET: α absorbs the PET level, as the
+    standardisation does for SPEI.
+- **PET ≥ ET sanity check, refined.** With winter tower data, a forest's winter ET often exceeds
+  grass-reference PET (interception from a rough, wet canopy): Priestley-Taylor in 22 of 66
+  months.
+  - The check is therefore applied to May–Sep only: 0–1 failures for all methods, against 5
+    for `haude` with daily means.
+- **Storage timing:** `palmer_water_balance` returns storage at the start of the month. Against
+  the monthly-mean SWC, r = 0.85 (start), 0.86 (mid-month mean), 0.77 (end); AWC 100 mm, FAO-56.
+- **Precipitation forcing is not the limit:** replacing the station P by tower P in 2021–26 does
+  not raise the correlations (SPEI-3 0.59 → 0.52, scPDSI 0.50 → 0.53).

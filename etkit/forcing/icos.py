@@ -115,9 +115,10 @@ def etc_l2(fluxes, meteo, lat_deg, lon, elevation, wind_height=None, min_cov=0.7
     Observed ET [mm d-1]:
       et_obs      from LE after mean-diurnal-course gap filling
                   (days with < 50 % measured half-hours are NaN)
-      et_obs_ebc  et_obs × (Rn − G)/(H + LE): daily energy-balance closure
-                  correction preserving the Bowen ratio (only where the
-                  closure ratio lies in [0.5, 2])
+      et_obs_ebc  et_obs × ebc_ratio: energy-balance closure correction that
+                  preserves the Bowen ratio
+      ebc_ratio   (Rn − G)/(H + LE) from centred 31-day sums (FLUXNET2015
+                  style); outside [0.5, 2] or undefined: the median ratio
       et_cov      share of measured LE half-hours
     """
     flx = _hh_index(_read_nested(fluxes, ["TIMESTAMP_START", "LE", "H", "WS"]))
@@ -148,8 +149,14 @@ def etc_l2(fluxes, meteo, lat_deg, lon, elevation, wind_height=None, min_cov=0.7
     le, cov = _mdc_daily(flx["LE"])
     h, _ = _mdc_daily(flx["H"])
     df["et_obs"] = le * 0.0864 / LAMBDA
-    df["et_obs_ebc"] = df.et_obs * ((df.rn - df.g) / 0.0864 / (h + le)).where(
-        lambda r: r.between(0.5, 2))
+    # closure ratio from 31-day sums (as FLUXNET2015's +-15 day window): daily ratios are
+    # erratic in winter (Rn - G and H + LE near zero) and would drop those months
+    avail = (df.rn - df.g) / 0.0864
+    both = avail.notna() & (h + le).notna()
+    roll = lambda x: x.where(both).rolling(31, center=True, min_periods=10).sum()
+    ratio = (roll(avail) / roll(h + le)).where(lambda r: r.between(0.5, 2))
+    df["ebc_ratio"] = ratio.fillna(ratio.median())
+    df["et_obs_ebc"] = df.et_obs * df.ebc_ratio
     df["et_cov"] = cov
     df = df.asfreq("D")
     df.attrs = site_attrs(lat_deg, lon, elevation, wind_height=wind_height,
