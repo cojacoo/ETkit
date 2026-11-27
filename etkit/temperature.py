@@ -159,6 +159,9 @@ def haude(tmean, rh, k=1, clip_zero=True):
     Notes
     -----
     Following :cite:t:`haude_determination_1955` and :cite:t:`schiff_berechnung_1975`.
+    The inputs must be 14:00 values. Daily *means* underestimate the vapour
+    pressure deficit by about half; with daily data use
+    :func:`etkit.pet_extra.haude_daily` (ETkit).
 
     .. math:: PET = k * f * (e_s-e_a)
 

@@ -914,15 +914,17 @@ def compute_scpdsi(prcp, pet, awc_mm=100, freq='MS',
     if len(first_jan) == 0 or len(last_dec) == 0:
         raise ValueError("Need at least one full calendar year of data")
     start = first_jan[0]
-    end = last_dec[-1]
-    prcp_m = prcp_m[start:end]
-    pet_m = pet_m[start:end]
+    # keep the months after the last December: pad to a full year, calibrate on
+    # complete years only, and cut the padding off again at the end
+    end = prcp_m.index[-1]
+    prcp_m = prcp_m[start:].reindex(pd.date_range(start, f"{end.year}-12-01", freq="MS"))
+    pet_m = pet_m.reindex(prcp_m.index)
 
     prcp_m = prcp_m.fillna(0.0)
     pet_m = pet_m.fillna(pet_m.groupby(pet_m.index.month).transform('mean'))
 
     data_start_year = start.year
-    data_end_year = end.year
+    data_end_year = last_dec[-1].year
     if calibration_start_year is None:
         calibration_start_year = data_start_year
     if calibration_end_year is None:
@@ -936,7 +938,7 @@ def compute_scpdsi(prcp, pet, awc_mm=100, freq='MS',
     return pd.DataFrame({
         'scpdsi': sc, 'pdsi': pdsi_v, 'phdi': phdi,
         'pmdi': pmdi, 'zindex': zindex
-    }, index=prcp_m.index)
+    }, index=prcp_m.index).loc[:end]
 
 
 def _compute_scpdsi_ensemble(prcp, pet_df, awc_mm, freq,
@@ -1454,12 +1456,14 @@ def compute_spi(prcp, scale=3, distribution='gamma',
     if len(first_jan) == 0 or len(last_dec) == 0:
         raise ValueError("Need at least one full calendar year of data")
     start = first_jan[0]
-    end = last_dec[-1]
-    prcp_m = prcp_m[start:end]
+    # keep the months after the last December: pad to a full year, calibrate on
+    # complete years only, and cut the padding off again at the end
+    end = prcp_m.index[-1]
+    prcp_m = prcp_m[start:].reindex(pd.date_range(start, f"{end.year}-12-01", freq="MS"))
     prcp_m = prcp_m.fillna(0.0)
 
     data_start_year = start.year
-    data_end_year = end.year
+    data_end_year = last_dec[-1].year
     if calibration_start_year is None:
         calibration_start_year = data_start_year
     if calibration_end_year is None:
@@ -1471,7 +1475,7 @@ def compute_spi(prcp, scale=3, distribution='gamma',
         distribution=distribution,
     )
 
-    return pd.Series(result, index=prcp_m.index, name=f'SPI-{scale}')
+    return pd.Series(result, index=prcp_m.index, name=f'SPI-{scale}').loc[:end]
 
 
 # ---------------------------------------------------------------------------
@@ -1528,14 +1532,16 @@ def compute_spei(prcp, pet, scale=3, distribution='pearson',
     if len(first_jan) == 0 or len(last_dec) == 0:
         raise ValueError("Need at least one full calendar year of data")
     start = first_jan[0]
-    end = last_dec[-1]
-    prcp_m = prcp_m[start:end]
-    pet_m = pet_m[start:end]
+    # keep the months after the last December: pad to a full year, calibrate on
+    # complete years only, and cut the padding off again at the end
+    end = prcp_m.index[-1]
+    prcp_m = prcp_m[start:].reindex(pd.date_range(start, f"{end.year}-12-01", freq="MS"))
+    pet_m = pet_m.reindex(prcp_m.index)
     prcp_m = prcp_m.fillna(0.0)
     pet_m = pet_m.fillna(pet_m.groupby(pet_m.index.month).transform('mean'))
 
     data_start_year = start.year
-    data_end_year = end.year
+    data_end_year = last_dec[-1].year
     if calibration_start_year is None:
         calibration_start_year = data_start_year
     if calibration_end_year is None:
@@ -1547,7 +1553,7 @@ def compute_spei(prcp, pet, scale=3, distribution='pearson',
         distribution=distribution,
     )
 
-    return pd.Series(result, index=prcp_m.index, name=f'SPEI-{scale}')
+    return pd.Series(result, index=prcp_m.index, name=f'SPEI-{scale}').loc[:end]
 
 
 def _compute_spei_ensemble(prcp, pet_df, scale, distribution,

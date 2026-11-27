@@ -2,15 +2,44 @@
 
 import inspect
 
+from numpy import asarray
+
 from .combination import penman
 from .meteo_utils import calc_e0, calc_ea, calc_lambda, calc_press, calc_psy, calc_rho
-from .utils import clip_zeros, pet_out
+from .utils import clip_zeros, get_index, pet_out
 
 # (constant, elevation coefficient) of the two published Turc-Wendling variants
 TURC_WENDLING = {
     "dvwk": (162.0, 0.0003),     # H = 0 below 200 m, capped at 600 m (Ruhr-Uni Bochum Formelsammlung)
     "wendling1995": (165.0, 0.00019),  # capped at 600 m (LANUV NRW Klimaatlas, after Wendling 1995)
 }
+
+
+# Monthly Haude factors f [mm hPa-1 d-1] for the daily proxy e_s(tmax) - ea.
+# Fitted (least squares) to DWD's operational Haude PET (AMBAV VPGH) at
+# Dresden-Klotzsche 1991-2010; validation 2011-2025: +2 % (KGE 0.95), Chemnitz
+# 2011-2025: +7 % (KGE 0.92). pyet's table (0.27-0.39) with this proxy gives
+# about 1.6x VPGH. TODO: compare with DVWK-M 238 (1996) / DWA-M 504.
+HAUDE_F = (0.148, 0.167, 0.180, 0.268, 0.261, 0.240, 0.224, 0.223, 0.215, 0.183, 0.149, 0.136)
+
+
+def haude_daily(tmax, ea, k=1.0, clip_zero=True):
+    """Haude (1955) PET from daily data: the 14:00 values are approximated.
+
+    .. math:: PET = k f_{month} (e_s(T_{max}) - e_a)
+
+    Haude's method needs the vapour pressure deficit at 14:00. With daily data
+    the best proxies are T14 ≈ tmax and e14 ≈ the daily mean vapour pressure
+    ``ea`` [kPa] (vapour pressure changes little over the day). Feeding daily
+    *mean* temperature and humidity into :func:`etkit.haude` instead
+    underestimates the deficit by about half, which gives a PET below measured
+    forest ET. The monthly factors ``HAUDE_F`` are fitted to DWD's Haude PET
+    (AMBAV VPGH); see the comment there.
+    """
+    month = get_index(tmax).month
+    f = asarray([HAUDE_F[m - 1] for m in month])
+    pet = k * f * (calc_e0(tmax) - ea) * 10  # kPa -> hPa
+    return pet_out(tmax, clip_zeros(pet, clip_zero), "Haude (daily)")
 
 
 def turc_wendling(tmean, rs, elevation=0.0, k=1.0, variant="wendling1995", clip_zero=True):

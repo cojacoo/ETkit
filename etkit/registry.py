@@ -124,6 +124,8 @@ _ = [
     # --- humidity ---
     Method("haude", temperature.haude, "PET", "humidity", 1955,
            ("haude_determination_1955",), params=("k",), calibrated="Germany"),
+    Method("haude_daily", pet_extra.haude_daily, "PET", "humidity", 1955,
+           ("haude_determination_1955",), ("haude",), params=("k",), calibrated="Germany"),
     Method("romanenko", temperature.romanenko, "PET", "humidity", 1961,
            ("romanenko_computation_1961",), params=("k",), calibrated="former USSR"),
     Method("turc_wendling", pet_extra.turc_wendling, "PET", "radiation", 1995,

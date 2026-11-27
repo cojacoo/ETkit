@@ -35,7 +35,7 @@
 STATION = "Dresden-Klotzsche"           # full variable set; "Dippoldiswalde-Reinberg" is closer (11 km) but has no radiation/wind
 PERIOD = ("1991-01-01", "2026-08-31")   # indices are standardised over this period
 PET_METHODS = ["pm_fao56", "penman", "priestley_taylor", "makkink", "turc_wendling",
-               "hargreaves", "thornthwaite", "oudin", "haude"]
+               "hargreaves", "thornthwaite", "oudin", "haude_daily"]
 SPEI_SCALES = [1, 3, 6, 12]             # accumulation periods [months]
 SPEI_SCALE = 3                          # the one used in the main figures
 AWC_VALUES = [50, 100, 150, 250]        # soil water capacities tested for scPDSI [mm]
@@ -60,7 +60,7 @@ full = et.forcing.dwd.daily(STATION, start=PERIOD[0], end=PERIOD[1])
 site = full.attrs
 full["rs"] = full.rs.fillna(et.calc_rad_sol_in(full.n, site["lat"]))
 full["pressure"] = full.pressure.fillna(et.calc_press(site["elevation"]))
-X = full[["tmean", "tmax", "tmin", "rh", "wind", "rs", "n", "pressure", "precip"]].interpolate(limit=5)
+X = full[["tmean", "tmax", "tmin", "rh", "ea", "wind", "rs", "n", "pressure", "precip"]].interpolate(limit=5)
 X.attrs = site
 P = X.precip.resample("MS").sum(min_count=25)
 print(f"{site['name']}: {X.index[0].date()} to {X.index[-1].date()}, mean P {P.resample('YS').sum().mean():.0f} mm/a")
@@ -132,10 +132,37 @@ fig.show()
 summary.round(0)
 
 # %% [markdown]
+# **Sanity check: PET must not fall below measured ET.** The tower measures *actual* ET of a forest;
+# a potential rate below it is physically impossible. Count the months where that happens.
+#
+# This check caught an input error: Haude's method needs the 14:00 temperature and humidity. Fed
+# with daily *means* (`haude`), it halves the vapour pressure deficit and drops below the tower ET in
+# about one month in five. `haude_daily` uses the daily proxies T14 ≈ tmax and e14 ≈ daily mean vapour
+# pressure. Swap `"haude_daily"` for `"haude"` in your choices to see the effect.
+
+# %%
+months = et_obs.dropna().index
+print("months with PET < measured tower ET (of", len(months), "):")
+(pet.reindex(months).lt(et_obs[months], axis=0)).sum()
+
+# %% [markdown]
 # ## 4 SPEI with every PET
 #
 # SPEI standardises the accumulated climatic water balance P − PET (Vicente-Serrano et al. 2010).
 # All indices are computed on the whole record and then compared with the measurements in the check period.
+#
+# **Why the PET method hardly changes SPEI:** the standardisation is done per calendar month, so a
+# constant bias of a PET method cancels out. Only the PET *anomalies* remain, and here they are much
+# smaller than the precipitation anomalies:
+
+# %%
+def monthly_anomaly_sd(s):
+    """Standard deviation of the anomalies from the mean seasonal cycle, April-October."""
+    a = s - s.groupby(s.index.month).transform("mean")
+    return a[a.index.month.isin(range(4, 11))].std()
+
+pd.concat([pet.apply(monthly_anomaly_sd), pd.Series({"precipitation": monthly_anomaly_sd(P)})]
+          ).round(1).rename("sd of monthly anomalies, Apr-Oct [mm]")
 
 # %%
 spei = {(m, k): et.indices.compute_spei(P, pet[m], scale=k) for m in PET_METHODS for k in SPEI_SCALES}
@@ -237,7 +264,7 @@ checks.loc["ICOS tower (measured)", "AET [mm/a] (tower months)"] = et_obs.mean()
 checks.round(2)
 
 # %%
-seasonal = pd.DataFrame({f"Palmer ({m})": w.aet.loc[ck] for m, w in palmer.items() if m in ("pm_fao56", "thornthwaite", "haude")})
+seasonal = pd.DataFrame({f"Palmer ({m})": w.aet.loc[ck] for m, w in palmer.items() if m in ("pm_fao56", "thornthwaite", "haude_daily")})
 seasonal = seasonal.join(our_aet.loc[ck]).assign(**{"ICOS tower ET (measured)": et_obs})
 seasonal = seasonal.where(et_obs.notna(), axis=0)
 seasonal = seasonal.groupby(seasonal.index.month).mean()
@@ -260,9 +287,10 @@ fig.show()
 # **What to look for**
 # - Palmer's bucket evaporates its 1-inch surface layer at the potential rate. With a high PET it
 #   gives too much summer ET and empties too fast; with a low PET it barely dries.
-# - The PET that brings Palmer's ET closest to the tower (and to the AET models) is the most
-#   defensible input for scPDSI here.
-# - If *all* PET methods give a Palmer ET far from the measurement, the bucket itself is the problem.
+# - If *all* plausible PET methods give a Palmer ET above the measurement, the bucket itself is the
+#   problem: Palmer sets ET = PET in every month with P > PET.
+# - Beware of the PET that "fixes" Palmer's ET: a PET that is too low (e.g. Haude with daily means)
+#   compensates the bucket error. Right answer, wrong reason. Judge the PET first on its own (section 3).
 #
 # ## 8 ESI: from models and from the measurement
 #
@@ -325,7 +353,7 @@ synth.sort_values("r", ascending=False).round(2)
 # 1. Change `SWC_LEVEL` to `swc_level1` and `swc_level4`, and `SPEI_SCALE` to 1 and 12. Does the best
 #    scale follow the depth?
 # 2. Set `STATION = "Dippoldiswalde-Reinberg"` (closer, but only temperature and humidity) and keep only
-#    `PET_METHODS = ["hargreaves", "thornthwaite", "oudin", "haude"]`. Does the closer station track the
+#    `PET_METHODS = ["hargreaves", "thornthwaite", "oudin", "haude_daily"]`. Does the closer station track the
 #    tower better?
 # 3. Calibrate a PET method to FAO-56 (notebook 05) before computing the indices. Do the indices then agree?
 # 4. Which AWC makes Palmer's storage track the measured soil water best? Is it physically plausible for

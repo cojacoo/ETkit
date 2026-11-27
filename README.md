@@ -61,6 +61,7 @@ $^a$ $T_{max}$ and $T_{min}$ can also be provided. $^b$ $RH_{max}$ and $RH_{min}
 | Szilagyi-Jozsa | `szilagyi_jozsa` | ETact, symmetric linear CR | T, RH, R, u2 (optional), Lat., El. | Szilagyi & Jozsa (2008) |
 | Morton CRAE / CRWE | `aet.morton_crae`, `aet.morton_crwe` | ETact (areal) / shallow-lake evaporation, WREVAP | T, RH, sunshine, Lat., El., P | Morton (1983a,b); McMahon et al. (2013) |
 | Turc-Wendling | `turc_wendling` | grass reference PET (Germany) | T, Rs, El. | Wendling (1995) |
+| Haude (daily) | `haude_daily` | Haude from daily data: T14 ≈ Tmax, e14 ≈ ea; factors fitted to DWD's Haude (VPGH) | Tmax, ea | Haude (1955) |
 | Penman open water | `penman_open_water` | open-water evaporation | T, RH, R, u2 | Penman (1956) via McMahon et al. (2013) |
 | McNaughton-Black | `mcnaughton_black` | imposed (forest) ET | T, RH, r_s | McNaughton & Black (1973) |
 | Brutsaert-Stricker (AA) | `brutsaert_stricker` | ETact, advection-aridity CR | T, RH, R, u2, Lat., El. | Brutsaert & Stricker (1979) |

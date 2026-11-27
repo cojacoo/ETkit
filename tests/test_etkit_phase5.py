@@ -112,3 +112,10 @@ def test_palmer_water_balance_closes():
     end_storage = w.storage.iloc[-1] + w.recharge.iloc[-1] - w.loss.iloc[-1]
     assert w.precip.sum() - w.aet.sum() - w.runoff.sum() - (end_storage - 150) == pytest.approx(0, abs=1e-6)
     assert (w.aet <= w.pet + 1e-9).all() and w.storage.between(0, 150).all()
+
+
+def test_haude_daily_hand_value():
+    idx = pd.date_range("2020-07-01", periods=1)
+    tmax, ea = pd.Series(25.0, idx), pd.Series(1.4, idx)
+    es = 0.6108 * np.exp(17.27 * 25 / (25 + 237.3))
+    assert et.haude_daily(tmax, ea).iloc[0] == pytest.approx(0.224 * (es - 1.4) * 10)

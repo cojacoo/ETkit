@@ -630,3 +630,54 @@ Inputs: P = 730, FAO-56 ETo = 735, φ = 1.01.
   - **Depth vs time scale:** SPI/SPEI-3 correlate best with the deeper levels 3–4
     (r = 0.62–0.66). 1- and 12-month scales are weaker at every depth.
   - Uncertainty: with about 46–68 months, correlations carry roughly ±0.15.
+
+## Bug trace: why did Haude look best in notebook 12? (2026-11-27)
+
+The user questioned the result: the least informed PET model (Haude) gave the most plausible
+scPDSI and Palmer ET. Traced through reference data, aggregation window and calculations.
+
+- **Calculation error 1, Haude inputs.** Haude needs the 14:00 temperature and humidity. The
+  estimator fed daily *means* (`haude(tmean, rh)`), which halves the vapour pressure deficit:
+  - 498 mm a-1 at Dresden 1991–2025, against 690 for DWD's own Haude (AMBAV VPGH) and 772
+    for FAO-56;
+  - PET below the *measured* tower ET in 10 of 46 months, which is physically impossible.
+  - This low PET compensated the too-high ET of Palmer's bucket (+6 % instead of +20 %), and the
+    bucket stayed out of saturation. Right answer for the wrong reason.
+- **Calculation error 2, factors.** With the physically consistent proxy (T14 ≈ tmax,
+  e14 ≈ daily mean ea), pyet's monthly factors (0.27–0.39) give 1.5–1.9× VPGH in every
+  month. They do not belong to this deficit definition.
+  - pyet's documented daily use, `haude(tmax, rh)`, matches VPGH (686 mm a-1) only because two
+    errors cancel: the deficit is too small and the factors are too large.
+  - **Fix:** new `haude_daily(tmax, ea)` with monthly factors fitted to VPGH at
+    Dresden-Klotzsche 1991–2010 (0.136–0.268).
+    - Validation: 2011–2025 +2 % (KGE 0.95), Chemnitz 2011–2025 +7 % (KGE 0.92).
+    - The winter factors (0.14–0.18) agree in size with DWD crop-factor tables (0.135–0.18).
+    - **TODO:** compare with the DVWK-M 238 / DWA-M 504 grass factors.
+  - `haude` itself is unchanged (pyet API); its docstring warns about daily means.
+- **Calculation error 3, truncated index period.** `compute_spi`, `compute_spei` and
+  `compute_scpdsi` cut the series at the last December. 2026-01 to 2026-08 (8 of 68 check
+  months) were silently dropped.
+  - **Fix:** pad to December, calibrate on complete years only, then cut the padding off again.
+    The results are unchanged when the data end in December.
+- **Aggregation window: no error.**
+  - Lag test against the monthly-mean SWC anomaly: SPI-3/SPEI-3 are best at lag 0 (r 0.55).
+  - SPI-1/SPEI-1 are best when they lead by one month (0.40 vs 0.26): the monthly-mean soil
+    water integrates the previous month's rain. This is expected soil memory, not an offset.
+  - End-of-month instead of monthly-mean SWC: slightly lower r (0.51).
+  - Season split, SPEI-3: Apr–Oct 0.63, Nov–Mar 0.51.
+- **Reference data: no error, two limits.**
+  - SWC 4–23 vol-% with no jumps above 5 vol-% per day.
+  - Station vs tower precipitation: r = 0.75.
+  - Tower ET (EBC) 611 mm a-1, raw 527, on the months with tower data.
+- **Why SPEI hardly depends on PET (physics, not a bug).** SPEI standardises per calendar month,
+  so a constant PET bias cancels. What remains are the PET anomalies:
+  - their SD is 7–21 mm per month (Apr–Oct), against 36 mm for precipitation;
+  - so SPEI ≈ SPI at this humid site. Sheffield et al. (2012) concerns PET *trends* and arid
+    regions.
+- **Results after the fixes** (2021–2026-08, AWC 100 mm):
+  - SPEI-3: 0.58–0.62 (all ties); SPI-3: 0.59.
+  - scPDSI: 0.48–0.52 for every PET (all ties). Haude no longer stands out.
+  - Palmer ET: 720–748 mm a-1 (+18–22 %) for every PET, including `haude_daily` (742). That is
+    a structural error of Palmer's bucket (ET = PET in every month with P > PET), not a PET
+    error.
+  - The CR models reach 594–630 mm a-1, and monthly r = 0.90–0.92 against the tower.
