@@ -18,8 +18,8 @@ Please cite pyet when you use these methods (see below).
 Development install from this folder:
 
 ```
-pip install -e .            # core
-pip install -e .[drought]   # + drought indices (scipy)
+pip install -e .            # core (numpy, pandas, xarray, scipy)
+pip install -e .[ml]        # + scikit-learn interop
 ```
 
 ## Methods
@@ -64,11 +64,16 @@ $^a$ $T_{max}$ and $T_{min}$ can also be provided. $^b$ $RH_{max}$ and $RH_{min}
 | Bucket models | `aet.bucket.evap_1` … `evap_23`, `et.AET("evap_19")` | ETact, MARRMoT stress functions with a single-store water balance | P, PET | Knoben et al. (2019); Burns et al. (2026) |
 | Budyko curves | `aet.budyko.budyko`, `aet.fu`, `aet.choudhury_yang`, `aet.turc_pike`, `aet.zhang` | long-term ETact | P, PET | Budyko (1974); Fu (1981); Choudhury (1999); Zhang et al. (2001) |
 | Stress factors | `aet.fao56_ks`, `aet.feddes` | ET reduction 0…1 | depletion / pressure head | Allen et al. (1998); Feddes et al. (1978) |
+| FAO-56 dual Kc | `partition.fao56_dual_kc` | E + T with surface and root-zone balance | ETo, P, Kcb, u2, RHmin | Allen et al. (1998) |
+| Shuttleworth-Wallace | `partition.shuttleworth_wallace` | two-source E + T | T, Rn, ea, u2, LAI | Shuttleworth & Wallace (1985) |
+| Soil evaporation | `partition.ritchie`, `black`, `boesten_stroosnijder` | E after wetting | Ep(soil), P | Ritchie (1972); Black et al. (1969); Boesten & Stroosnijder (1986) |
+| Interception | `partition.gash`, `partition.rutter` | Ei | P (, Ep) | Gash et al. (1995); Rutter et al. (1971) |
+| Snow sublimation | `partition.kuzmin` | E from snow | T, u, ea | Kuzmin (1953) |
+| RDI, EDDI, ESI, aridity index | `indices.rdi`, `eddi`, `esi`, `aridity_index` | drought / aridity index | P, PET (, AET) | Tsakiris & Vangelis (2005); Hobbins et al. (2016); Anderson et al. (2011); UNEP (1992) |
 | scPDSI | `indices.compute_scpdsi` | drought index | P, PET | Wells et al. (2004) |
 | SPI | `indices.compute_spi` | drought index | P | McKee et al. (1993) |
 | SPEI | `indices.compute_spei` | drought index | P, PET | Vicente-Serrano et al. (2010) |
 
-`etkit.indices` needs scipy: `pip install -e .[drought]`.
 
 ### Forcing data
 
@@ -117,6 +122,23 @@ pipe.aet.params_
 The estimators follow the scikit-learn API (`pip install -e .[ml]`): `clone`,
 `GridSearchCV` (use `TimeSeriesSplit`) and `permutation_importance` work out of the box.
 `fit` needs scipy.
+
+### Evaluation and driver importance
+
+```python
+et.inspection.evaluate({"PT": et.PET("priestley_taylor"), "MK": et.PET("makkink")},
+                       X, et_obs, train=slice("2015", "2020"))   # fit on train, score the rest
+et.inspection.elasticity(et.PET("pm_fao56"), X)                   # (ΔET/ET)/(ΔX/X); per K for T
+et.inspection.permutation_importance(pipe, X, et_obs, block="Y")  # shuffles whole years
+```
+
+Reference data: `et.forcing.dwd.ambav(station)` loads DWD's AMBAV output (FAO-56 ETo and
+actual ET for grass, wheat and maize). `et.forcing.icos.fluxnet(path)` reads ICOS /
+FLUXNET daily files (download them yourself after accepting the licence).
+
+**Demo:** [`docs/examples/11_etkit_demo_dwd.ipynb`](docs/examples/11_etkit_demo_dwd.ipynb)
+runs every method on DWD Chemnitz 2015–2025, evaluates against AMBAV and analyses driver
+importance.
 
 ## Changes to pyet
 

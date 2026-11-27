@@ -302,3 +302,95 @@ Inputs: P = 730, FAO-56 ETo = 735, φ = 1.01.
 
 - DOIs and pages of the new BibTeX entries are from memory. **TODO:** verify before the docs
   build.
+
+## Phase 4: partitioning, more indices, inspection (2026-11-27)
+
+### Partitioning (`etkit.partition`)
+
+- **`fao56_dual_kc`:** FAO-56 eqs. 69–77 (surface layer) and 84–86 (root zone)
+  [allen_crop_1998].
+  - Simplifications: no runoff, irrigation, capillary rise or T_ew.
+  - Kr and Ks use the depletions from the previous day; rain first reduces De (DPe).
+  - Test: day-1 Ke = min(Kcmax − Kcb, few·Kcmax) by hand; De → TEW and stress once Dr > p·TAW.
+- **`shuttleworth_wallace`:** SW85 eqs. 11–16 [shuttleworth_evaporation_1985].
+  - E and T come from the vapour pressure deficit at the source height D0.
+  - **Tests:** E + T = ET to 1e-9. With LAI → ∞ and r_s^s → ∞ it reduces to PM with
+    r_a = r_a^a + r_a^c and r_s = r_s^c.
+  - **ETkit simplification:** r_a^a comes from the FAO log profile, r_a^s = r_a^a,
+    r_a^c = r_b/(2 LAI) with r_b = 25 s m-1, and r_s^c = r_l/(0.5 LAI) as in FAO-56.
+    **TODO:** Shuttleworth & Gurney (1990) eddy-diffusivity resistances.
+- **Soil evaporation:**
+  - `ritchie` [ritchie_model_1972]: two stages, with U and α; rain refills the stage-2
+    deficit first.
+  - `black` [black_prediction_1969] is Ritchie with U = 0 (ΣE = β√t).
+  - `boesten_stroosnijder` [boesten_simple_1986]: ΣE = β√ΣEp after ΣEp > β². After rain,
+    ΣEp is recomputed from ΣE, as in SWAP (from memory, **TODO:** check the SWAP manual).
+  - The tests check each cumulative law exactly.
+  - **Not done:** Belmans et al. (1983); I could not pin down its formulation.
+- **Interception:**
+  - `gash`: revised analytical model [gash_analytical_1979, gash_estimating_1995], one storm
+    per rain day, trunk storage ignored.
+  - `rutter`: running balance with exponential drainage D = D_s e^{b(C−S)}
+    [rutter_predictive_1971], D_s = 0.002 mm min-1 and b = 3.7 mm-1. Meant for hourly steps;
+    the test checks mass balance.
+- **`kuzmin`:** sublimation E = (0.18 + 0.098 u)(e_s,ice − e_a) [hPa], T_s = min(T_a, 0).
+  - Coefficients from memory via the GERICS lexicon. **TODO:** check whether Kuzmin's u is
+    at 2 m or 10 m.
+
+### Indices
+
+- The drought indices were already in `etkit.indices` (phase 1) but needed scipy as an
+  extra. **ETkit decision:** scipy is now a core dependency (it is also needed for `fit`),
+  so `et.indices` is always importable. All indices are registered (kind `index`).
+- New indices:
+  - `rdi` [tsakiris_establishing_2005]: log-normal standardisation.
+  - `eddi` [hobbins_evaporative_2016]: Tukey plotting position (i − 0.33)/(n + 0.33) and an
+    exact inverse normal instead of the paper's polynomial.
+  - `esi` [anderson_evaluation_2011]: standardised anomaly of AET/PET.
+  - `aridity_index` [middleton_world_1992].
+  - All accept daily input (summed to months).
+- `pandas < 3` pin removed: the full suite passes with pandas 3.0.6.
+
+### Inspection (`etkit.inspection`)
+
+- `metrics`: KGE [gupta_decomposition_2009], NSE, r, RMSE, bias and pbias on finite pairs.
+- `evaluate`: optional train/test split. It fits on train (y masked outside) and scores the
+  rest.
+- `elasticity`: central differences, (ΔET/ET)/(ΔX/X) with δ = 1 %.
+  - **ETkit decision:** temperatures (no meaningful ratio in °C) are shifted together by
+    ±1 K, and the result is ΔET/ET per K.
+- `permutation_importance`: shuffles whole blocks (years by default), keeping the
+  within-block order, so bucket models see realistic sequences. KGE drop by default.
+
+### Data
+
+- **`forcing.dwd.ambav`:** DWD CDC `derived_germany/soil/daily` (AMBAV, Löpmeier 1994).
+  Columns used: VPGFAO (FAO-56 ETo), VPGH (Haude) and VR**_AG (actual ET for grass, wheat
+  and maize on sand/loam). It is a model, not an observation.
+- **`forcing.icos.fluxnet`:** FLUXNET DD reader. ET = LE·86400/λ, λ = 2.45 MJ kg-1; ea from
+  TA_F and VPD_F; QC fraction kept.
+  - ICOS downloads need licence acceptance on data.icos-cp.eu, so the user downloads the
+    file. DE-Tha archive: `ICOS_DE-Tha_FLUXNET_1996-2026_v1.3_r1.zip`.
+  - **Not tested on a real file yet.**
+
+### Demo notebook 11 (Chemnitz, DWD, 2015–2025)
+
+- **`pm_fao56` vs DWD's own VPGFAO:** KGE 0.99, RMSE 0.09 mm d-1, bias −0.5 %. This
+  independently confirms the forcing chain: wind conversion to 2 m, rs from DWD solar
+  (gaps filled from sunshine via Angström) and pyet's FAO-56.
+- **Spread of PET methods:** 490 (Haude) to 959 (Romanenko) mm a-1.
+  - Temperature- and humidity-only methods are worst against FAO-56. Calibrating one
+    coefficient on 2015–2020 lifts most to KGE ≈ 0.9 on 2021–2025.
+  - Penman's +19 % bias disappears with calibration, i.e. it is a wind-function scale issue.
+- **AET vs AMBAV grass/loam (482 mm a-1):**
+  - Calibrated `evap_19` (Smax 175 mm, p1 0.67, p2 0.1) reaches KGE 0.90 daily.
+  - Linear stress functions (evap_3/7/23 converge to the same solution) reach 0.79.
+  - Monthly CR methods reach KGE 0.65–0.80; `szilagyi` is best.
+- **Elasticities:**
+  - The PM family: rh ≈ −1.15, rs ≈ 0.42, wind ≈ 0.20, T ≈ 3 % K-1.
+  - `szilagyi` responds *positively* to rh (+1.65), the CR signature. The bucket adds a
+    precipitation elasticity of 0.14.
+- **Indices:** SPI-3, SPEI-3 and RDI-3 correlate at r ≥ 0.93. EDDI-1 and ESI-1 carry
+  different information (r ≤ 0.44). 2018–2020 and 2022 stand out as droughts.
+- **Gash with illustrative spruce parameters** gives 44 % of P. That is high, because
+  every drizzle day counts as an unsaturated storm (Ei = cP).

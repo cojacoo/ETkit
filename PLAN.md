@@ -72,8 +72,8 @@ Genealogy = `parents` edges. Render the graph from the registry; don't hand-draw
 1. ✅ **Ingest course code.** Equality tests et_drought vs pyet (FAO-56 Ex. 18, Hargreaves), then dedupe. Add Thornthwaite, Szilagyi-Jozsa, indices, DWD/Meteostat forcing with a standard-name schema.
 2. ✅ **Registry + estimators.** Drivers from signatures (checked against `methods.xlsx`), curated family/parents/params; `PET`/`AET` estimators with least-squares `fit`, sklearn-compatible. Open: verify `calibrated` entries, GERICS validity notes; `Pipeline` moves to phase 3.
 3. ✅ **AET.** MARRMoT evap_1..23 (15 as single-store bucket models), FAO-56 Ks, Feddes, Budyko family, CR family (AA, Granger-Gray), `Pipeline`. Open: Morton CRAE → phase 5; Burns 2026 taxonomy; verify Granger-Gray constants, Feddes defaults, new DOIs.
-4. **Partitioning.** FAO-56 dual Kc, Shuttleworth-Wallace, soil E (Ritchie, Black, Belmans), interception (Gash, Rutter), snow sublimation.
+4. ✅ **Partitioning.** FAO-56 dual Kc, Shuttleworth-Wallace, soil E (Ritchie, Black, Boesten-Stroosnijder; Belmans open), interception (Gash, Rutter), snow sublimation (Kuzmin). Also: RDI/EDDI/ESI/aridity indices, `et.inspection`, AMBAV + FLUXNET readers, demo notebook 11. Open: Shuttleworth-Gurney resistances for SW.
 5. **Missing PET.** Turc-Wendling, Turc-Ivanov, Morton CRWE/WEE, Richter (open water), McNaughton-Black, Penman open water; coefficient tables (PT alpha after Flint & Childs, Haude factors, Ernstberger forest factors).
-6. **Inspection + validity.** Elasticity, Sobol (SALib extra), permutation importance; benchmark against FLUXNET2015/ICOS/OzFlux, plus CAMELS for the water balance. Write the results back into the registry `validity` fields.
+6. **Inspection + validity.** (inspection tools done in phase 4; benchmarks open) Elasticity, Sobol (SALib extra), permutation importance; benchmark against FLUXNET2015/ICOS/OzFlux, plus CAMELS for the water balance. Write the results back into the registry `validity` fields.
 
 Each phase ships with tests (published worked examples where they exist).

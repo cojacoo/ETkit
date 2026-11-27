@@ -17,6 +17,7 @@ evaporation.
     08_crop_coefficient
     09_CMIP6_data
     10_example_paper
+    11_etkit_demo_dwd
 
 `Estimating PET using pandas.Series`_ 
 
