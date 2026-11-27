@@ -15,7 +15,7 @@ import pandas as pd
 
 from . import aet, combination, radiation, temperature
 from .aet import bucket
-from . import indices, partition
+from . import indices, partition, pet_extra
 from .forcing.standard import ATTRS, COLUMNS
 
 # Signature arguments that are meteorological or site drivers, not parameters.
@@ -123,7 +123,21 @@ _ = [
            ("haude_determination_1955",), params=("k",), calibrated="Germany"),
     Method("romanenko", temperature.romanenko, "PET", "humidity", 1961,
            ("romanenko_computation_1961",), params=("k",), calibrated="former USSR"),
+    Method("turc_wendling", pet_extra.turc_wendling, "PET", "radiation", 1995,
+           ("wendling_berechnung_1995",), ("turc",), calibrated="Germany (grass reference)"),
+    Method("penman_open_water", pet_extra.penman_open_water, "PET", "combination", 1956,
+           ("mcmahon_estimating_2013",), ("penman",), params=("aw", "bw"), surface="open water",
+           **_C),
+    Method("mcnaughton_black", pet_extra.mcnaughton_black, "PET", "imposed", 1973,
+           ("mcnaughton_study_1973",), params=("rs_canopy",), bounds={"rs_canopy": (10.0, 2000.0)},
+           surface="tall well-coupled canopy (forest)"),
+    Method("morton_crwe", aet.morton_crwe, "PET", "complementary", 1983,
+           ("morton_operational_1983b", "mcmahon_estimating_2013"), ("morton_crae",),
+           surface="shallow lake", timestep="monthly"),
     # --- complementary relationship (actual ET) ---
+    Method("morton_crae", aet.morton_crae, "AET", "complementary", 1983,
+           ("morton_operational_1983", "mcmahon_estimating_2013"), ("penman", "priestley_taylor"),
+           timestep="monthly", calibrated="Canada, USA, Africa, Australia (Morton 1983a)"),
     Method("szilagyi_jozsa", aet.szilagyi_jozsa, "AET", "complementary", 2008,
            ("szilagyi_new_2008",), ("penman", "priestley_taylor"), params=("alpha",),
            any_of=(("rn", "rs"),), timestep="monthly (recommended)"),

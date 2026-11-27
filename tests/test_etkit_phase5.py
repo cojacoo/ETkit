@@ -1,0 +1,65 @@
+"""Tests for ETkit phase 5: Morton CRAE/CRWE, Turc-Wendling, Penman open water, McNaughton-Black."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import etkit as et
+
+from .test_etkit_phase2 import forcing
+
+# McMahon et al. (2013), Supplement S21: Alice Springs, July 1980
+ALICE = dict(rh=55.5, n=8.34, lat=np.radians(-23.7951), elevation=546.0)
+T = pd.Series([11.8], index=pd.to_datetime(["1980-07-01"]))
+
+
+def test_morton_crae_worked_example():
+    r = et.aet.morton_crae(T, precip_annual=285.8, full=True, **ALICE).iloc[0]
+    assert r.G == pytest.approx(181.2221, rel=2e-3)     # S21.55
+    assert r.RT == pytest.approx(39.1275, rel=2e-3)     # S21.67
+    assert r.TP == pytest.approx(9.1963, abs=0.01)      # iteration table
+    assert r.ETP == pytest.approx(3.0543, rel=1e-3)     # S21.88
+    assert r.ETW == pytest.approx(1.7083, rel=1e-3)     # S21.89
+    assert r.ET == pytest.approx(0.3624, abs=2e-3)      # S21.90
+
+
+def test_morton_crwe_radiation_matches_worked_example():
+    """The CRWE table in S21 is not reproducible past C-29 (its f_T needs an
+    unclipped stability factor, against C-29a and the Fortran listing), so only
+    the radiation steps are checked; see docs/science.md."""
+    r = et.aet.morton_crwe(T, full=True, **ALICE).iloc[0]
+    assert r.G == pytest.approx(176.47, rel=2e-3)
+    assert r.RT == pytest.approx(74.446, rel=2e-3)
+    assert r.EW <= r.EP and r.EW >= r.EP / 2
+
+
+def test_morton_cold_month_and_wang_calibration():
+    t = pd.Series([-3.0, 18.0], index=pd.to_datetime(["2001-01-01", "2001-07-01"]))
+    kw = dict(rh=80.0, n=np.array([2.0, 7.0]), lat=np.radians(51.0), elevation=300.0,
+              precip_annual=700.0, full=True)
+    m = et.aet.morton_crae(t, **kw)
+    w = et.aet.morton_crae(t, calibration="wang2001", **kw)
+    assert np.isfinite(m.to_numpy()).all()
+    assert not np.allclose(w.ETW, m.ETW)  # Wang et al. (2001) constants are used
+    assert (m.ET <= m.ETW + 1e-12).all() and (m.ETW <= m.ETP + 1e-12).all()
+
+
+def test_turc_wendling_hand_value():
+    t, rs = pd.Series([18.0]), pd.Series([20.0])  # 2000 J cm-2 d-1
+    assert et.turc_wendling(t, rs, elevation=100, variant="dvwk").iloc[0] == pytest.approx(
+        2093 * 40 / (162 * 141))
+    assert et.turc_wendling(t, rs, elevation=900).iloc[0] == pytest.approx(
+        2093 * 40 / (165 * 141 * (1 + 0.00019 * 600)))
+
+
+def test_penman_open_water_and_mcnaughton_black():
+    X = forcing()
+    ow = et.forcing.call(et.penman_open_water, X)
+    ref = et.penman(X.tmean, X.wind, rh=X.rh, rs=X.rs, lat=X.attrs["lat"], elevation=400.0,
+                    tmax=X.tmax, tmin=X.tmin, albedo=0.08, aw=1.313, bw=1.381)
+    assert np.allclose(ow, ref)
+    ea = et.calc_ea(tmean=X.tmean, rh=X.rh)
+    a = et.mcnaughton_black(X.tmean, ea, rs_canopy=100.0, elevation=400.0)
+    b = et.mcnaughton_black(X.tmean, ea, rs_canopy=200.0, elevation=400.0)
+    assert np.allclose(a, 2 * b)  # ET ∝ D / r_s
+    assert (et.mcnaughton_black(X.tmean, et.calc_e0(X.tmean), elevation=400.0) == 0).all()

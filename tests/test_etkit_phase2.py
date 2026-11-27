@@ -57,7 +57,8 @@ def test_query_and_genealogy():
     assert {"pm_fao56", "priestley_taylor", "szilagyi"} <= set(full.index)
     g = registry.genealogy()
     assert ("pm", "pm_fao56") in set(map(tuple, g.to_numpy()))
-    assert registry.query(family="complementary").kind.eq("AET").all()
+    cr = registry.query(family="complementary")
+    assert cr.kind.drop("morton_crwe").eq("AET").all() and cr.kind["morton_crwe"] == "PET"
 
 
 def test_fit_recovers_priestley_taylor_alpha():
