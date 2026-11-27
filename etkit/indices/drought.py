@@ -1576,3 +1576,30 @@ def _compute_spei_ensemble(prcp, pet_df, scale, distribution,
         combined['spei_max'] = combined[spei_cols].max(axis=1)
 
     return combined
+
+
+def palmer_water_balance(prcp, pet, awc_mm=100):
+    """The monthly two-layer water balance inside PDSI/scPDSI, in mm.
+
+    Palmer (1965) as in :func:`compute_scpdsi`: a surface layer of 1 inch
+    (25.4 mm) and an underlying layer holding the rest of ``awc_mm``; the
+    surface layer loses water at the potential rate, the lower layer in
+    proportion to its relative storage. Daily input is summed to calendar
+    months.
+
+    Returns a DataFrame [mm per month]: precip, pet, aet (Palmer's actual ET),
+    recharge, runoff, loss, and storage (soil water at the start of the month,
+    0 … awc_mm). Palmer's AET can be compared with any ETkit AET method, and
+    the storage with observed soil moisture.
+    """
+    import pandas as pd
+    p, e = pd.Series(prcp, dtype=float), pd.Series(pet, dtype=float)
+    freq = pd.infer_freq(p.index[:5]) if len(p) > 4 else None
+    if not (freq or "").startswith("M"):
+        p, e = p.resample("MS").sum(min_count=1), e.resample("MS").sum(min_count=1)
+    p, e = p.fillna(0.0), e.fillna(e.groupby(e.index.month).transform("mean"))
+    et_, pr, r, ro, pro, loss, pl = _water_balance(awc_mm * MM_TO_INCHES, e.to_numpy() * MM_TO_INCHES,
+                                                   p.to_numpy() * MM_TO_INCHES)
+    mm = 1 / MM_TO_INCHES
+    return pd.DataFrame({"precip": p, "pet": e, "aet": et_ * mm, "recharge": r * mm, "runoff": ro * mm,
+                         "loss": loss * mm, "storage": pro * mm}, index=p.index)

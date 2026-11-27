@@ -9,7 +9,8 @@ Two printed typos in S7/S21 are resolved by the Fortran listing and by the
 worked numbers: the iteration (C-32) uses v_D (not v*_a), and C-15 uses
 exp(0.012 Z[°]) (not 0.021).
 
-Morton advises time steps of a week or longer (monthly means are standard).
+Morton advises time steps of a week or longer (monthly means are standard):
+do not run these functions on daily values.
 """
 
 import numpy as np
@@ -113,7 +114,7 @@ def _out(tmean, d, keys, full):
     return pd.Series(d[keys[-1]], index=idx)
 
 
-def morton_crae(tmean, rh, n, lat, elevation, precip=None, precip_annual=None, rs=None,
+def morton_crae(tmean, rh, n, lat, elevation, precip=None, precip_annual=None, rs_measured=None,
                 month=None, calibration="morton1983", full=False):
     """Actual areal ET after Morton's CRAE model (Morton 1983a, via
     :cite:t:`mcmahon_estimating_2013`).
@@ -127,8 +128,11 @@ def morton_crae(tmean, rh, n, lat, elevation, precip=None, precip_annual=None, r
     lat: latitude [rad]. elevation: [m].
     precip, precip_annual: mean daily precipitation [mm d-1] (its mean is
         used) or mean annual precipitation [mm a-1]; needed for the albedo.
-    rs: optional measured solar radiation [MJ m-2 d-1] replacing Morton's
-        estimate from sunshine (as in Szilagyi & Jozsa 2008).
+    rs_measured: optional measured solar radiation [MJ m-2 d-1] replacing
+        Morton's estimate from sunshine (as in Szilagyi & Jozsa 2008). Off by
+        default and deliberately *not* named ``rs``: Morton calibrated b1, b2
+        and fz together with his own radiation and albedo scheme, and mixing in
+        measured radiation changes the result (+11 % at Chemnitz, 2015–2025).
     calibration: "morton1983" (b1 = 14, b2 = 1.2, fz = 28) or "wang2001"
         (13.4, 1.13, 29.2; alpha_PT = 1.26, Australia).
     full: if True return a DataFrame with ETP (point potential ET), ETW
@@ -139,13 +143,13 @@ def morton_crae(tmean, rh, n, lat, elevation, precip=None, precip_annual=None, r
     -------
     Actual areal ET [mm d-1] (``full=False``).
     """
-    m, pa, rs = _inputs(tmean, precip, precip_annual, rs)
+    m, pa, rs = _inputs(tmean, precip, precip_annual, rs_measured)
     d = _wrevap(tmean, rh, n, lat, elevation, pa, m if month is None else month, rs,
                 CONSTANTS[calibration], water=False)
     return _out(tmean, d, ["G", "RT", "TP", "ETP", "ETW", "ET"], full)
 
 
-def morton_crwe(tmean, rh, n, lat, elevation, rs=None, month=None, full=False):
+def morton_crwe(tmean, rh, n, lat, elevation, rs_measured=None, month=None, full=False):
     """Shallow-lake (wet-surface) evaporation after Morton's CRWE model
     (Morton 1983b, via :cite:t:`mcmahon_estimating_2013`).
 
@@ -154,7 +158,7 @@ def morton_crwe(tmean, rh, n, lat, elevation, rs=None, month=None, full=False):
     [mm d-1], or with ``full`` a DataFrame with EP (potential evaporation),
     EW and the intermediates.
     """
-    m, _, rs = _inputs(tmean, None, 0.0, rs)
+    m, _, rs = _inputs(tmean, None, 0.0, rs_measured)
     d = _wrevap(tmean, rh, n, lat, elevation, 0.0, m if month is None else month, rs,
                 CONSTANTS["crwe"], water=True)
     d["EP"], d["EW"] = d.pop("ETP"), d.pop("ETW")

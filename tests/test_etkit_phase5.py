@@ -80,3 +80,34 @@ def test_icos_etc_l2_reader(tmp_path):
     assert d.et_obs_ebc.iloc[5] == pytest.approx(d.et_obs.iloc[5] * 180 / 150)  # (Rn-G)/(H+LE)
     assert d.rs.iloc[5] == pytest.approx(200 * 0.0864) and d.precip.iloc[5] == pytest.approx(4.8)
     assert d.et_cov.iloc[5] == pytest.approx(2 / 3)
+
+
+def test_marrmot_names_and_burns_metadata():
+    cat = et.aet.bucket.catalogue()
+    assert len(cat) == 23 and cat.alias.is_unique
+    assert cat.loc["evap_19", "alias"] == "lascam" and cat.loc["evap_19", "rank_burns2026"] == 1
+    assert cat.rank_burns2026.notna().sum() == 15            # the 15 equations tested by Burns et al.
+    assert et.registry.get("gr4j").name == "evap_11"
+    X = pd.DataFrame({"precip": 2.0, "pet": 3.0}, index=pd.date_range("2001-01-01", periods=60))
+    assert np.allclose(et.AET("lascam").predict(X), et.AET("evap_19").predict(X))
+
+
+def test_morton_ignores_station_rs_unless_asked():
+    t = pd.Series([11.8], index=pd.to_datetime(["1980-07-01"]))
+    X = pd.DataFrame({"tmean": t, "rh": 55.5, "n": 8.34, "rs": 25.0, "precip": 285.8 / 365.25})
+    X.attrs = {"lat": np.radians(-23.7951), "elevation": 546.0}
+    auto = et.forcing.call(et.aet.morton_crae, X).iloc[0]
+    assert auto == pytest.approx(0.3624, abs=2e-3)               # rs column not used
+    forced = et.aet.morton_crae(t, 55.5, 8.34, X.attrs["lat"], 546, precip_annual=285.8, rs_measured=25.0)
+    assert forced.iloc[0] != pytest.approx(auto)
+
+
+def test_palmer_water_balance_closes():
+    idx = pd.date_range("2001-01-01", "2006-12-31", freq="D")
+    rng = np.random.default_rng(5)
+    p = pd.Series(rng.gamma(0.5, 4, len(idx)), index=idx)
+    e = pd.Series(1.5 + 1.5 * np.sin(2 * np.pi * (idx.dayofyear - 110) / 365), index=idx)
+    w = et.indices.palmer_water_balance(p, e, awc_mm=150)
+    end_storage = w.storage.iloc[-1] + w.recharge.iloc[-1] - w.loss.iloc[-1]
+    assert w.precip.sum() - w.aet.sum() - w.runoff.sum() - (end_storage - 150) == pytest.approx(0, abs=1e-6)
+    assert (w.aet <= w.pet + 1e-9).all() and w.storage.between(0, 150).all()

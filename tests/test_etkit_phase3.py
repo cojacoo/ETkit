@@ -62,10 +62,10 @@ def test_fit_recovers_bucket_parameters():
     rng = np.random.default_rng(2)
     X = pd.DataFrame(dict(precip=rng.gamma(0.4, 6, len(IDX)),
                           pet=2 + 2 * np.sin(2 * np.pi * (IDX.dayofyear - 110) / 365)), index=IDX)
-    y = et.AET("evap_19", smax=180.0, p1=1.0, p2=1.7).predict(X)
+    y = et.AET("evap_19", smax=180.0, p1=1.0, p2=0.6).predict(X)
     m = et.AET("evap_19", p1=1.0).fit(X, y)
     assert m.params_["smax"] == pytest.approx(180, rel=1e-3)
-    assert m.params_["p2"] == pytest.approx(1.7, rel=1e-3)
+    assert m.params_["p2"] == pytest.approx(0.6, rel=1e-3)
 
 
 def test_pipeline_pet_to_bucket():

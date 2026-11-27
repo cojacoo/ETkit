@@ -225,3 +225,62 @@ def _model(n):
 
 
 MODELS = {f"evap_{n}": _model(n) for n in SINGLE_STORE}
+
+
+# Names and sources of the 23 MARRMoT stress functions.
+# description/features/rank: Burns et al. (2026), Table 2 and 3 (rank over GR4J, SIMHYD, VIC;
+# 1 = best); models: their Table S2. The eight functions they did not test (5, 9, 10, 12, 14,
+# 15, 17, 18) use the MARRMoT flux-file descriptions and the MARRMoT model files that call them.
+# alias: an ETkit short name, after the characteristic source model where there is one.
+CATALOGUE = {
+    1: ("potential_rate", "Evaporation at the potential rate", "linear", 15,
+        "SimHyd, Sacramento-SMA, NAM, PRMS, Penman, Tank, HYCYMODEL, Flex-I, … (21 models)"),
+    2: ("simhyd", "Evaporation at a scaled, plant-controlled rate", "linear", 12, "SimHyd, MODHYDROLOG"),
+    3: ("hbv", "Evaporation based on scaled current water storage and wilting point", "linear", 4,
+        "HBV-96, TOPMODEL, Flex-I, Flex-IS, Flex-B, HYCYMODEL, Collie River v2/v3"),
+    4: ("plateau", "Constrained, scaled evaporation if storage is above a wilting point",
+        "non-linear, threshold", 5, "Plateau model"),
+    5: ("newzealand_bare_soil", "Evaporation from bare soil scaled by relative storage", None, None,
+        "New Zealand v1/v2, United States v1, Susannah Brook v1"),
+    6: ("newzealand_wilting_point", "Transpiration from vegetation at the potential rate if storage is above "
+        "a wilting point and scaled by relative storage if not", "linear", 7,
+        "New Zealand v1/v2, Susannah Brook v1"),
+    7: ("vic", "Evaporation scaled by relative storage", "linear", 9,
+        "VIC, HyMOD, Sacramento-SMA, NAM, PRMS, Collie River, MOPEX-1…5, … (18 models)"),
+    8: ("us1_transpiration", "Transpiration from vegetation at potential rate if soil moisture is above the "
+        "wilting point and linearly decreasing if not; scaled by relative storage across all stores",
+        "linear, threshold", 3, "United States model v1"),
+    9: ("us1_bare_soil", "Evaporation from bare soil scaled by relative storage and by relative water "
+        "availability across all stores", None, None, "United States model v1"),
+    10: ("us1_evaporation", "Evaporation from bare soil scaled by relative storage", None, None,
+         "United States model v1"),
+    11: ("gr4j", "Evaporation quadratically related to current soil moisture", "quadratic", 11, "GR4J"),
+    12: ("ihacres", "Evaporation from deficit store, with exponential decline as deficit goes below a "
+         "threshold", None, None, "IHACRES"),
+    13: ("smar", "Exponentially scaled evaporation", "exponential, non-linear", 9, "SMAR"),
+    14: ("smar_threshold", "Exponentially scaled evaporation that only activates if another store goes "
+         "below a threshold", None, None, "SMAR"),
+    15: ("nam", "Scaled evaporation if another store is below a threshold", None, None, "NAM, PRMS"),
+    16: ("thames", "Scaled evaporation if another store is below a threshold", "threshold", 11,
+         "Penman, Thames Catchment Model"),
+    17: ("mcrm", "Scaled evaporation from a store that allows negative values", None, None,
+         "Midland Catchment Runoff Model"),
+    18: ("classic", "Exponentially declining evaporation from deficit store", None, None, "CLASSIC"),
+    19: ("lascam", "Non-linear scaled evaporation", "non-linear", 1, "LASCAM, GSM-SOCONT"),
+    20: ("gsfb", "Evaporation limited by a maximum evaporation rate and scaled below a wilting point",
+         "linear, threshold", 13, "GSFB"),
+    21: ("xinanjiang", "Threshold-based evaporation with constant minimum rate", "threshold", 2, "Xinanjiang"),
+    22: ("echo", "Threshold-based evaporation rate", "linear, threshold", 14, "ECHO"),
+    23: ("ihm", "Transpiration from vegetation at the potential rate if storage is above field capacity and "
+         "scaled by relative storage if not, plus bare-soil evaporation scaled by relative storage",
+         "linear, threshold", 7, "Forellenbach model (IHM)"),
+}
+ALIASES = {v[0]: f"evap_{n}" for n, v in CATALOGUE.items()}
+
+
+def catalogue():
+    """Table of all 23 MARRMoT stress functions: ETkit alias, description, Burns et al.
+    (2026) features and rank, source models, and whether ETkit runs it as a single-store model."""
+    rows = [dict(function=f"evap_{n}", alias=a, description=d, features_burns2026=f, rank_burns2026=r,
+                 models=m, single_store=n in SINGLE_STORE) for n, (a, d, f, r, m) in CATALOGUE.items()]
+    return pd.DataFrame(rows).set_index("function")

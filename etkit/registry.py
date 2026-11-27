@@ -44,7 +44,10 @@ class Method:
     surface: str = None
     calibrated: str = None  # region/climate of the original calibration
     known_bias: str = None
-    taxonomy_burns2026: str = None
+    taxonomy_burns2026: str = None  # Burns et al. (2026) Table 2 features (bucket models)
+    alias: str = None               # readable name accepted by get(), e.g. "lascam" for evap_19
+    source_models: str = None       # models that use the method (MARRMoT functions)
+    validity: dict = None           # published performance notes, e.g. {"rank_burns2026": 1}
     drivers: dict = field(init=False, compare=False)
 
     def __post_init__(self):
@@ -194,29 +197,34 @@ _ = [
            ("middleton_world_1992",), timestep="long-term"),
 ] + [
     # --- single-store bucket models with MARRMoT stress functions ---
-    Method(name, f, "AET", "bucket", 2019, ("knoben_modular_2019",),
-           params=("smax",) + tuple(b), bounds={"smax": (10.0, 1000.0), **b})
-    for name, f, b in (
-        (n, bucket.MODELS[n], b) for n, b in {
-            "evap_1": {}, "evap_2": {"p1": (0.0, 20.0)}, "evap_3": {"p1": (0.05, 1.0)},
-            "evap_4": {"p1": (0.0, 1.0), "p2": (0.0, 0.95)}, "evap_5": {"p1": (0.0, 1.0)},
-            "evap_6": {"p1": (0.0, 1.0), "p2": (0.05, 1.0)}, "evap_7": {}, "evap_10": {"p1": (0.0, 1.0)},
-            "evap_11": {}, "evap_13": {"p1": (0.0, 1.0), "p2": (0.0, 5.0)},
-            "evap_19": {"p1": (0.0, 1.0), "p2": (0.01, 10.0)},
-            "evap_20": {"p1": (0.0, 20.0), "p2": (0.05, 1.0)},
-            "evap_21": {"p1": (1.0, 1000.0), "p2": (0.0, 1.0)},
-            "evap_22": {"p1": (0.0, 500.0), "p2": (1.0, 1000.0)},
-            "evap_23": {"p1": (0.0, 1.0), "p2": (0.05, 1.0)},
-        }.items())
+    Method(f"evap_{n}", bucket.MODELS[f"evap_{n}"], "AET", "bucket", 2019,
+           ("knoben_modular_2019", "burns_systematic_2026"), params=("smax",) + tuple(b),
+           bounds={"smax": (10.0, 1000.0), **b}, alias=bucket.CATALOGUE[n][0],
+           taxonomy_burns2026=bucket.CATALOGUE[n][2], source_models=bucket.CATALOGUE[n][4],
+           validity=None if bucket.CATALOGUE[n][3] is None else {"rank_burns2026": bucket.CATALOGUE[n][3]})
+    for n, b in {
+        1: {}, 2: {"p1": (0.0, 20.0)}, 3: {"p1": (0.05, 1.0)},
+        4: {"p1": (0.0, 1.0), "p2": (0.0, 0.95)}, 5: {"p1": (0.0, 1.0)},
+        6: {"p1": (0.0, 1.0), "p2": (0.05, 1.0)}, 7: {}, 10: {"p1": (0.0, 1.0)},
+        11: {}, 13: {"p1": (0.0, 1.0), "p2": (0.0, 5.0)},
+        19: {"p1": (0.0, 1.0), "p2": (0.01, 1.0)},   # Burns et al. (2026): p1, p2 in [0, 1]
+        20: {"p1": (0.0, 20.0), "p2": (0.05, 1.0)},
+        21: {"p1": (1.0, 1000.0), "p2": (0.0, 1.0)},
+        22: {"p1": (0.0, 500.0), "p2": (1.0, 1000.0)},
+        23: {"p1": (0.0, 1.0), "p2": (0.05, 1.0)},
+    }.items()
 ]
 METHODS = {m.name: m for m in _}
 del _, _C
 
 
+ALIASES = {m.alias: m.name for m in METHODS.values() if m.alias}
+
+
 def get(name):
-    """Return the :class:`Method` record for ``name``."""
+    """Return the :class:`Method` record for ``name`` or its alias (e.g. "lascam")."""
     try:
-        return METHODS[name]
+        return METHODS[ALIASES.get(name, name)]
     except KeyError:
         raise KeyError(f"unknown method {name!r}; see et.registry.METHODS") from None
 
@@ -236,7 +244,7 @@ def query(needs=None, **filters):
           and (needs is None or m.runs_with(needs))]
     return pd.DataFrame([dict(
         name=m.name, kind=m.kind, family=m.family, year=m.year,
-        parents=m.parents, required=m.drivers["required"],
+        alias=m.alias, parents=m.parents, required=m.drivers["required"],
         params=m.defaults, timestep=m.timestep, calibrated=m.calibrated,
         reference=m.reference) for m in ms]).set_index("name") if ms else pd.DataFrame()
 

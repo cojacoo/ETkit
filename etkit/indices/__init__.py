@@ -4,6 +4,7 @@ from .drought import (
     compute_scpdsi,
     compute_spei,
     compute_spi,
+    palmer_water_balance,
     scpdsi,
     scpdsi_from_mm,
     spei,
