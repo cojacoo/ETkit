@@ -75,8 +75,9 @@ def _wrevap(tmean, rh, n, lat, elevation, precip_annual, month, rs, consts, wate
     B = np.maximum(lw * (1 - (0.71 + 0.007 * vd * pps) * (1 + rho)), 0.05 * lw)  # C-26
     RT = (1 - a) * G - B                                                      # C-27
     rtc = np.maximum(RT, 0)                                                   # C-28
-    zeta = np.maximum(1 / (0.28 * (1 + vd / v) + delta * rtc * pps**0.5
-                           / (gamma * b0 * fz * (v - vd))), 1)                # C-29
+    with np.errstate(divide="ignore", invalid="ignore"):  # v = vd (saturated air): zeta -> 1, as intended
+        zeta = np.maximum(1 / (0.28 * (1 + vd / v) + delta * rtc * pps**0.5
+                               / (gamma * b0 * fz * (v - vd))), 1)            # C-29
     ft = fz / zeta / pps**0.5                                                 # C-30
     lam = gamma + 4 * es * (T + 273) ** 3 / ft                                # C-31
 

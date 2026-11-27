@@ -1,0 +1,530 @@
+# %% [markdown]
+# # 11 ETkit at a DWD station: all methods, evaluation at two scales, driver importance
+#
+# **What this notebook does**
+# 1. downloads daily weather of a German (DWD) station and DWD's AMBAV model output as a reference,
+# 2. runs every ETkit method family: PET, actual ET (complementary relationship, Budyko, bucket
+#    models), partitioning, drought indices,
+# 3. evaluates PET and actual ET **at two scales, daily and annual, first separately and then together**,
+# 4. asks which weather drivers the methods respond to,
+# 5. (optional) evaluates actual ET against eddy-covariance data at ICOS DE-Tha (Tharandt).
+#
+# **How to use it**
+# - All decisions sit in **section 1, "Your choices"**. Change them there, then *Run All*.
+# - Every section starts with *why* and ends with *what to look for*. Read those first.
+# - Figures are interactive: hover for values, click legend entries to hide them, drag to zoom,
+#   double-click to reset.
+# - Section 12 has an interactive explorer (needs a live Jupyter kernel).
+# - Runtime: about 2–3 minutes; downloading the DWD data takes the first ~20 s.
+#
+# **About the reference.** AMBAV is DWD's agrometeorological water-balance *model*, not a
+# measurement. Comparing with it tests how close a method comes to an established operational
+# model; it is not a validation against reality. Section 11 does that with eddy-covariance data.
+
+# %% INCLUDE _setup
+
+# %% [markdown]
+# ## 1 Your choices
+
+# %%
+# --- site and period -------------------------------------------------------------------
+STATION = "Chemnitz"                 # any DWD station with daily "kl" data, e.g. "Dresden-Klotzsche", "Görlitz"
+PERIOD = ("2015-01-01", "2025-12-31")  # AMBAV reference data end on 2025-12-31
+INDEX_START = "1991-01-01"           # drought indices are standardised over this longer record
+
+# --- references (AMBAV columns, see et.forcing.dwd.ambav) -------------------------------
+REFERENCE_PET = "pet_fao"            # DWD's FAO-56 grass reference ET
+REFERENCE_AET = "aet_grass_loam"     # also: aet_grass_sand, aet_wheat_loam, aet_maize_loam, ...
+
+# --- calibration: fit on these years, test on the others --------------------------------
+CALIBRATION_YEARS = ("2015", "2020")
+TEST_YEARS = ("2021", "2025")
+
+# --- methods ----------------------------------------------------------------------------
+PET_METHODS = "all"                  # "all" or a list, e.g. ["pm_fao56", "makkink", "hargreaves"]
+BUCKET_METHODS = ["evap_3", "evap_7", "evap_11", "evap_19", "evap_20", "evap_23"]   # MARRMoT stress functions
+CR_METHODS = ["szilagyi", "szilagyi_jozsa", "brutsaert_stricker", "granger_gray"]
+BUCKET_PET = "pm_fao56"              # the PET that drives the bucket models
+
+# %% [markdown]
+# ## 2 Data
+#
+# ### 2.1 Download
+#
+# `et.forcing.dwd.daily` returns the standard ETkit columns (temperatures, humidity, wind at 2 m,
+# radiation, sunshine, pressure, precipitation) and the site data in `.attrs`.
+
+# %%
+full = et.forcing.dwd.daily(STATION, start=INDEX_START, end=PERIOD[1])
+ref_full = et.forcing.dwd.ambav(STATION, start=INDEX_START, end=PERIOD[1])
+site = full.attrs
+print(f"{site['name']} (DWD {site['station_id']}): {site['lat_deg']:.2f} °N, {site['lon']:.2f} °E, {site['elevation']:.0f} m")
+
+# %% [markdown]
+# ### 2.2 Data quality and gap filling
+#
+# Methods need complete inputs. We fill
+# - global radiation `rs` from sunshine duration `n` (Ångström, FAO-56 eq. 35) where it is missing,
+# - pressure from the elevation,
+# - gaps of up to 5 days by linear interpolation.
+
+# %%
+COLS = ["tmean", "tmax", "tmin", "rh", "wind", "rs", "n", "pressure", "precip"]
+coverage = full.loc[PERIOD[0]:PERIOD[1], COLS].notna().mean().mul(100).round(1)
+full["rs"] = full.rs.fillna(et.calc_rad_sol_in(full.n, site["lat"]))
+full["pressure"] = full.pressure.fillna(et.calc_press(site["elevation"]))
+data = full[COLS].interpolate(limit=5)
+data.attrs = site
+X = data.loc[PERIOD[0]:PERIOD[1]].copy()
+X.attrs = site
+ref = ref_full.loc[PERIOD[0]:PERIOD[1]]
+pd.DataFrame({"before filling": coverage, "after filling": X.notna().mean().mul(100).round(1)}).T
+
+# %%
+monthly_forcing = X.resample("MS").mean()
+fig = px.line(monthly_forcing.drop(columns=["tmax", "tmin", "n"]), facet_row="variable", height=750,
+              labels={"value": "", "index": ""}, title=f"Monthly mean forcing at {site['name']}")
+fig.update_yaxes(matches=None)
+fig.for_each_annotation(lambda a: a.update(text=a.text.split("=")[1]))
+fig.update_layout(showlegend=False)
+fig.show()
+
+# %% [markdown]
+# ## 3 The methods and their genealogy
+#
+# The registry knows every method's family, year, parents and inputs. The graph shows how methods
+# derive from each other (arrows parent → child).
+
+# %%
+reg = et.registry.query()
+reg.groupby(["kind", "family"]).size().rename("methods").to_frame().T
+
+# %%
+g = reg[(reg.family != "bucket") & (reg.kind != "index")].copy()
+families = list(dict.fromkeys(g.sort_values("year").family))
+g["y"] = [families.index(f) for f in g.family]
+g["y"] += g.groupby("family").cumcount().mod(3).sub(1).mul(0.28)     # spread names within a family
+edges_x, edges_y = [], []
+for parent, child in et.registry.genealogy().itertuples(index=False):
+    if parent in g.index and child in g.index:
+        edges_x += [g.year[parent], g.year[child], None]
+        edges_y += [g.y[parent], g.y[child], None]
+fig = go.Figure(go.Scatter(x=edges_x, y=edges_y, mode="lines", line=dict(color="#bbbbbb", width=1),
+                           hoverinfo="skip", showlegend=False))
+for kind, sub in g.groupby("kind"):
+    fig.add_scatter(x=sub.year, y=sub.y, mode="markers+text", text=sub.index, textposition="top center",
+                    textfont_size=9, marker=dict(size=10, line=dict(color="white", width=2)), name=kind,
+                    customdata=sub[["family"]], hovertemplate="%{text}<br>%{customdata[0]}, %{x}")
+fig.update_layout(height=600, title="Method genealogy (bucket models and drought indices omitted)",
+                  yaxis=dict(tickvals=list(range(len(families))), ticktext=families), xaxis_title="year")
+fig.show()
+
+# %% [markdown]
+# ## 4 Potential ET: all methods
+#
+# All PET methods whose inputs are available at this station:
+
+# %%
+available = et.registry.query(kind="PET", needs=set(X.columns) | set(X.attrs)).index
+pet_names = list(available) if PET_METHODS == "all" else PET_METHODS
+pet_names = [m for m in pet_names if m not in ("mcnaughton_black", "morton_crwe", "penman_open_water")]  # forest / water
+pet = pd.DataFrame({m: et.PET(m).predict(X) for m in pet_names}, index=X.index)
+print(len(pet_names), "methods:", ", ".join(pet_names))
+
+# %%
+annual_pet = pet.resample("YS").sum(min_count=360).mean().sort_values()
+annual_ref = ref[REFERENCE_PET].resample("YS").sum().mean()
+bar = pd.DataFrame({"PET": annual_pet, "family": reg.family.reindex(annual_pet.index)}).reset_index(names="method")
+fig = px.bar(bar, x="PET", y="method", color="family", orientation="h", height=650,
+             labels={"PET": "mean annual PET [mm/a]"}, title=f"Annual PET {PERIOD[0][:4]}–{PERIOD[1][:4]}")
+fig.add_vline(x=annual_ref, line_dash="dash", annotation_text=f"DWD {REFERENCE_PET}")
+fig.update_layout(yaxis=dict(categoryorder="total ascending"))
+fig.show()
+
+# %%
+season = pet.groupby(pet.index.month).mean()
+season_long = season.reset_index(names="month").melt(id_vars="month", var_name="method", value_name="PET")
+season_long["family"] = reg.family.reindex(season_long.method).values
+fig = px.line(season_long, x="month", y="PET", color="method", facet_col="family", facet_col_wrap=3,
+              labels={"PET": "mean PET [mm/d]"}, height=500, title="Seasonal cycle by family")
+fig.for_each_annotation(lambda a: a.update(text=a.text.split("=")[1]))
+fig.show()
+
+# %% [markdown]
+# **What to look for:** a spread of several hundred mm/a between methods at the *same* station.
+# Temperature- and humidity-only methods scatter most: they were calibrated in other climates.
+#
+# ## 5 Actual ET
+#
+# Three families, at their own natural time scale:
+# - **complementary relationship (CR):** monthly means (Szilagyi 2021); Morton's CRAE too,
+# - **Budyko curves:** long-term means only,
+# - **bucket models:** daily soil-water balance, `PET → et.Pipeline → AET`.
+
+# %%
+Xm = X.resample("MS").mean()
+Xm.attrs = site
+days = lambda s: s * s.index.days_in_month          # mm/d -> mm/month
+
+cr_monthly = pd.DataFrame({m: days(pd.Series(et.AET(m).predict(Xm), index=Xm.index)) for m in CR_METHODS + ["morton_crae"]})
+buckets = pd.DataFrame({m: et.Pipeline(et.PET(BUCKET_PET), et.AET(m)).predict(X) for m in BUCKET_METHODS}, index=X.index)
+P = X.precip.resample("YS").sum().mean()
+E0 = pet[BUCKET_PET].resample("YS").sum().mean()
+budyko = pd.Series({m: et.registry.get(m).func(P, E0) for m in et.registry.query(family="budyko").index})
+
+aet_annual = pd.concat([cr_monthly.resample("YS").sum(min_count=12).mean().rename(lambda m: f"{m} (CR, monthly)"),
+                        budyko.rename(lambda m: f"{m} (Budyko)"),
+                        buckets.resample("YS").sum(min_count=360).mean().rename(lambda m: f"{m} (bucket, default)")])
+aet_ref = ref[REFERENCE_AET].resample("YS").sum().mean()
+print(f"P = {P:.0f} mm/a, {BUCKET_PET} = {E0:.0f} mm/a, aridity index PET/P = {E0 / P:.2f}, AMBAV {REFERENCE_AET} = {aet_ref:.0f} mm/a")
+fig = px.bar(aet_annual.sort_values(), orientation="h", height=550, labels={"value": "mean annual AET [mm/a]", "index": ""},
+             title="Actual ET: three families")
+fig.add_vline(x=aet_ref, line_dash="dash", annotation_text=f"AMBAV {REFERENCE_AET}")
+fig.update_layout(showlegend=False)
+fig.show()
+
+# %% [markdown]
+# ## 6 Partitioning: soil evaporation, transpiration, interception, sublimation
+#
+# Illustrative settings for grass (dual Kc, Shuttleworth-Wallace), bare soil (Ritchie, Black,
+# Boesten-Stroosnijder), a spruce stand (Gash) and frost days (Kuzmin). Change them in the cell.
+
+# %%
+eto = pet["pm_fao56"]
+ea = et.calc_ea(tmean=X.tmean, rh=X.rh)
+rhmin = (100 * ea / et.calc_e0(X.tmax)).clip(5, 100)
+dual = et.partition.fao56_dual_kc(eto, X.precip, kcb=0.9, wind=X.wind, rhmin=rhmin, h=0.1, fc=0.8, zr=0.4)
+lai = 2.5 - 1.5 * np.cos(2 * np.pi * (X.index.dayofyear - 15) / 365)          # grass LAI over the year
+rn = et.calc_rad_net(X.tmean, rs=X.rs, lat=site["lat"], tmax=X.tmax, tmin=X.tmin, rh=X.rh, elevation=site["elevation"])
+sw = et.partition.shuttleworth_wallace(X.tmean, rn, ea, X.wind, lai, elevation=site["elevation"], croph=0.3)
+soil = pd.DataFrame({f.__name__: f(eto, X.precip) for f in
+                     (et.partition.ritchie, et.partition.black, et.partition.boesten_stroosnijder)})
+interception = et.partition.gash(X.precip, s=2.0, c=0.9, er=0.15)
+sublimation = et.partition.kuzmin(X.tmean, X.wind, ea).where(X.tmean < 0, 0)
+yr = lambda s: s.resample("YS").sum(min_count=300).mean()
+pd.Series({"dual Kc: soil E": yr(dual.E), "dual Kc: T": yr(dual["T"]), "Shuttleworth-Wallace: soil E": yr(sw.E),
+           "Shuttleworth-Wallace: T": yr(sw["T"]), **{f"bare soil ({k})": yr(v) for k, v in soil.items()},
+           "interception, spruce (Gash)": yr(interception), "sublimation, frost days (Kuzmin)": yr(sublimation)}
+          ).round(0).rename("mm/a").to_frame().T
+
+# %%
+parts = pd.concat({"FAO-56 dual Kc": dual[["T", "E"]], "Shuttleworth-Wallace": sw[["T", "E"]]}, names=["model", "date"])
+parts = parts.groupby([parts.index.get_level_values(0), parts.index.get_level_values(1).month]).mean()
+parts.index.names = ["model", "month"]
+fig = px.bar(parts.reset_index().melt(id_vars=["model", "month"], var_name="flux", value_name="mm/d"),
+             x="month", y="mm/d", color="flux", facet_col="model", title="Mean seasonal E and T (grass)",
+             color_discrete_map={"T": COLORS[5], "E": COLORS[3]})
+fig.for_each_annotation(lambda a: a.update(text=a.text.split("=")[1]))
+fig.show()
+
+# %% [markdown]
+# Caveats: Shuttleworth-Wallace runs here without soil-water limitation (close to potential T),
+# and Gash with one storm per rain day overestimates interception on drizzle days.
+#
+# ## 7 Drought indices
+#
+# Monthly indices, standardised over the long record (`INDEX_START` …), shown for `PERIOD`.
+# Negative = dry, except EDDI (positive = high evaporative demand; plotted with flipped sign).
+
+# %%
+eto_long = et.forcing.call(et.pm_fao56, data)
+indices = pd.DataFrame({
+    "SPI-3": et.indices.compute_spi(data.precip, scale=3),
+    "SPEI-3": et.indices.compute_spei(data.precip, eto_long, scale=3),
+    "scPDSI": et.indices.compute_scpdsi(data.precip, eto_long, awc_mm=150)["scpdsi"],
+    "RDI-3": et.indices.rdi(data.precip, eto_long, scale=3),
+    "EDDI-1 (sign flipped)": -et.indices.eddi(eto_long, scale=1),
+    "ESI-1": et.indices.esi(ref_full[REFERENCE_AET], ref_full[REFERENCE_PET], scale=1),
+}).loc[PERIOD[0]:PERIOD[1]]
+long = indices.reset_index(names="month").melt(id_vars="month", var_name="index", value_name="value")
+long["state"] = np.where(long.value < 0, "dry", "wet")
+fig = px.bar(long, x="month", y="value", color="state", facet_row="index", height=850,
+             color_discrete_map={"dry": COLORS[7], "wet": COLORS[0]}, title="Drought indices")
+fig.update_yaxes(matches=None)
+fig.for_each_annotation(lambda a: a.update(text=a.text.split("=")[1]))
+fig.show()
+indices.corr().round(2)
+
+# %% [markdown]
+# ## 8 Evaluation, level 1: **daily**
+#
+# The daily scale tests the *dynamics*: does a method follow the weather from day to day?
+# Metrics: Kling-Gupta efficiency KGE (1 = perfect; combines correlation r, variability and bias),
+# r and RMSE.
+#
+# Each method is evaluated twice: with its published coefficients over the whole period, and after
+# calibrating its free coefficients on `CALIBRATION_YEARS` (scored on `TEST_YEARS` only).
+
+# %%
+test = slice(*TEST_YEARS)
+cal = slice(*CALIBRATION_YEARS)
+
+def make(name):
+    """A fresh estimator: buckets get their PET through a pipeline."""
+    return et.Pipeline(et.PET(BUCKET_PET), et.AET(name)) if name in BUCKET_METHODS else (
+        et.PET(name) if et.registry.get(name).kind == "PET" else et.AET(name))
+
+def simulate(names, X, y):
+    """Daily simulations: default over the whole period, calibrated (fit on cal) for all days."""
+    sims = {}
+    for n in names:
+        sims[(n, "default")] = pd.Series(make(n).predict(X), index=X.index)
+        sims[(n, "calibrated")] = pd.Series(make(n).fit(X.loc[cal], y.loc[cal]).predict(X), index=X.index)
+    return pd.DataFrame(sims)
+
+sim_pet = simulate(pet_names, X, ref[REFERENCE_PET])
+sim_aet = simulate(BUCKET_METHODS + CR_METHODS, X, ref[REFERENCE_AET])
+
+def daily_scores(sims, y):
+    out = {}
+    for (n, version), s in sims.items():
+        period = slice(None) if version == "default" else test
+        out[(n, version)] = et.inspection.metrics(s.loc[period], y.loc[period])[["KGE", "r", "RMSE"]]
+    return pd.DataFrame(out).T
+
+daily_pet = daily_scores(sim_pet, ref[REFERENCE_PET])
+daily_aet = daily_scores(sim_aet, ref[REFERENCE_AET])
+daily_pet.xs("default", level=1).sort_values("KGE", ascending=False).round(2).T
+
+# %%
+d = pd.concat({"PET": daily_pet, "AET": daily_aet}, names=["what", "method", "version"]).reset_index()
+fig = px.bar(d, x="method", y="KGE", color="version", barmode="group", facet_row="what", height=650,
+             title="Level 1: daily KGE (default: whole period; calibrated: test years)")
+fig.update_xaxes(matches=None, showticklabels=True)
+fig.for_each_annotation(lambda a: a.update(text=a.text.split("=")[1]))
+fig.show()
+
+# %% [markdown]
+# **What to look for:** a high daily r means the method has the right *drivers*; calibration can
+# fix a bias but hardly changes r.
+#
+# ## 9 Evaluation, level 2: **annual**
+#
+# The annual scale tests the *water balance*: does a method give the right annual total, and does
+# it rank wet and dry years correctly? Daily errors can cancel within a year, or add up.
+# Metrics on the annual sums: percent bias, interannual correlation r, and KGE.
+#
+# Note: the CR methods are undefined on days with net radiation ≈ 0 (winter). For annual sums
+# these days count as 0 mm (their true ET is tiny).
+
+# %%
+def annual_scores(sims, y):
+    ya = y.resample("YS").sum(min_count=360)
+    out = {}
+    for (n, version), s in sims.items():
+        years = slice(None) if version == "default" else test
+        sa = s.where(y.notna()).fillna(0).resample("YS").sum().where(ya.notna())   # undefined days count as 0
+        out[(n, version)] = et.inspection.metrics(sa.loc[years], ya.loc[years])[["KGE", "r", "pbias"]]
+    return pd.DataFrame(out).T
+
+annual_pet_scores = annual_scores(sim_pet, ref[REFERENCE_PET])
+annual_aet_scores = annual_scores(sim_aet, ref[REFERENCE_AET])
+
+# CR methods at their recommended monthly scale, summed to years (default coefficients)
+ya = ref[REFERENCE_AET].resample("YS").sum(min_count=360)
+cr_years = cr_monthly.resample("YS").sum(min_count=12)
+for m in cr_monthly:
+    annual_aet_scores.loc[(f"{m} (monthly input)", "default"), :] = \
+        et.inspection.metrics(cr_years[m], ya)[["KGE", "r", "pbias"]]
+annual_pet_scores.xs("default", level=1).sort_values("pbias").round(2).T
+
+# %%
+yearly = pd.concat({"AMBAV (reference)": ya, **{f"{m} (calibrated)": sim_aet[(m, "calibrated")].resample("YS").sum()
+                                               for m in ["evap_19", "szilagyi"]},
+                    "morton_crae (monthly)": cr_years["morton_crae"]}, axis=1)
+fig = px.line(yearly, markers=True, labels={"value": "AET [mm/a]", "index": "", "variable": ""},
+              title="Level 2: annual actual ET, year by year")
+fig.add_vrect(x0=f"{TEST_YEARS[0]}-01-01", x1=f"{TEST_YEARS[1]}-12-31", fillcolor="grey", opacity=0.1,
+              annotation_text="test years", line_width=0)
+fig.show()
+
+# %% [markdown]
+# **What to look for:** with only ~10 years the annual r is uncertain; the bias is the robust
+# annual metric. Methods that exist only at long time scales (Budyko, monthly CR) can be judged
+# *only* here.
+#
+# ## 10 Integration: one picture of both scales
+#
+# Each point is a method: **x = daily KGE, y = annual KGE**. Arrows run from default to calibrated.
+#
+# | quadrant | meaning |
+# |:--|:--|
+# | upper right | good dynamics *and* good water balance |
+# | lower right | right day-to-day pattern, wrong totals: fix with calibration (a bias) |
+# | upper left | totals right, dynamics wrong: errors cancel over the year (risky for droughts, floods) |
+# | lower left | not suitable here |
+
+# %%
+def integrate(daily, annual, what):
+    both = daily[["KGE"]].join(annual[["KGE", "pbias"]], lsuffix="_daily", rsuffix="_annual").reset_index()
+    both.columns = ["method", "version", "KGE daily", "KGE annual", "annual bias [%]"]
+    both["what"] = what
+    both["family"] = reg.family.reindex(both.method).fillna("bucket").values
+    return both
+
+integrated = pd.concat([integrate(daily_pet, annual_pet_scores, "PET"), integrate(daily_aet, annual_aet_scores, "AET")])
+integrated["combined score"] = integrated[["KGE daily", "KGE annual"]].mean(axis=1)
+
+fig = px.scatter(integrated.dropna(subset=["KGE daily"]), x="KGE daily", y="KGE annual", color="family",
+                 symbol="version", facet_col="what", hover_name="method",
+                 hover_data={"annual bias [%]": ":.1f", "combined score": ":.2f"}, height=550,
+                 title="Integration: daily vs annual skill (arrows: default → calibrated)")
+for i, what in enumerate(["PET", "AET"], start=1):
+    sub = integrated[integrated.what == what].pivot(index="method", columns="version", values=["KGE daily", "KGE annual"]).dropna()
+    for m, r in sub.iterrows():
+        fig.add_annotation(x=r[("KGE daily", "calibrated")], y=r[("KGE annual", "calibrated")],
+                           ax=r[("KGE daily", "default")], ay=r[("KGE annual", "default")],
+                           axref=f"x{'' if i == 1 else i}", ayref=f"y{'' if i == 1 else i}",
+                           xref=f"x{'' if i == 1 else i}", yref=f"y{'' if i == 1 else i}",
+                           showarrow=True, arrowhead=2, arrowcolor="#bbbbbb", arrowwidth=1)
+fig.add_hline(y=0.5, line_dash="dot", line_color="grey")
+fig.add_vline(x=0.5, line_dash="dot", line_color="grey")
+fig.for_each_annotation(lambda a: a.update(text=a.text.split("=")[1]) if "=" in str(a.text) else None)
+fig.show()
+
+# %%
+ranking = (integrated[integrated.version == "calibrated"].dropna(subset=["KGE daily", "KGE annual"])
+           .sort_values(["what", "combined score"], ascending=[True, False])
+           .set_index(["what", "method"])[["KGE daily", "KGE annual", "annual bias [%]", "combined score"]])
+ranking.round(2)
+
+# %% [markdown]
+# **What to look for**
+# - Methods near the diagonal behave the same at both scales.
+# - Points far *below* the diagonal (good daily, poor annual) usually carry a bias. Their arrow
+#   should point up after calibration.
+# - Points far *above* it are suspicious: compensating errors.
+# - The combined score (mean of daily and annual KGE, calibrated, test years) is one simple way to
+#   rank. Change it, e.g. weight the annual scale higher for water-balance studies.
+#
+# ## 11 Which drivers matter?
+#
+# **Elasticity:** the % change of mean ET per 1 % change of a driver (temperatures: % per K).
+# **Permutation importance:** how much the daily KGE drops when one driver is shuffled. For the
+# bucket model, whole years are shuffled (`block="Y"`), so the seasonal sequence stays intact.
+
+# %%
+DRIVERS = ["tmean", "rs", "rh", "wind", "pressure", "precip"]
+show = [m for m in ["pm_fao56", "penman", "priestley_taylor", "makkink", "hargreaves", "oudin", "haude"] if m in pet_names]
+best_bucket = et.Pipeline(et.PET(BUCKET_PET), et.AET("evap_19")).fit(X.loc[cal], ref[REFERENCE_AET].loc[cal])
+el = pd.DataFrame({m: et.inspection.elasticity(et.PET(m), X, DRIVERS) for m in show}).T
+el.loc["evap_19 bucket (calibrated)"] = et.inspection.elasticity(best_bucket, X, DRIVERS)
+el.loc["szilagyi (CR, monthly)"] = et.inspection.elasticity(et.AET("szilagyi"), Xm, DRIVERS)
+fig = px.imshow(el.round(2), text_auto=True, color_continuous_scale="RdBu_r", zmin=-1.7, zmax=1.7, aspect="auto",
+                labels={"color": "elasticity"}, title="Elasticity of mean ET (T: per K)")
+fig.show()
+
+# %%
+imp = et.inspection.permutation_importance(best_bucket, X, ref[REFERENCE_AET], block="Y", n_repeats=5,
+                                           columns=["tmean", "tmax", "tmin", "rh", "wind", "rs", "precip"])
+fig = px.bar(imp.reset_index(names="driver"), x="importance_mean", y="driver", error_x="importance_std",
+             orientation="h", labels={"importance_mean": "KGE drop when shuffled"},
+             title="Permutation importance, calibrated evap_19 bucket vs AMBAV")
+fig.update_layout(yaxis=dict(categoryorder="total ascending"))
+fig.show()
+
+# %% [markdown]
+# **What to look for:** PET methods react negatively to humidity (smaller vapour pressure deficit);
+# the CR method reacts *positively*: moist air signals a wet landscape, the core of the
+# complementary relationship. The bucket adds sensitivity to precipitation (water limitation).
+#
+# ## 12 Explorer: one method, any scale (live kernel)
+#
+# Pick a method and a time scale; the plot compares it with the AMBAV reference.
+
+# %%
+import ipywidgets as widgets
+
+def explore(method, scale, version):
+    is_pet = method in pet_names
+    sims, y = (sim_pet, ref[REFERENCE_PET]) if is_pet else (sim_aet, ref[REFERENCE_AET])
+    s = sims[(method, version)]
+    rule = {"daily": None, "monthly": "MS", "annual": "YS"}[scale]
+    both = pd.DataFrame({"reference (AMBAV)": y, method: s})
+    if rule:
+        both = both.resample(rule).sum(min_count=1)
+    k = et.inspection.kge(both[method], both["reference (AMBAV)"])
+    px.line(both, labels={"value": f"ET [mm per {scale[:-2] if scale != 'daily' else 'day'}]", "index": ""},
+            title=f"{method} ({version}) vs reference, {scale}: KGE = {k:.2f}").show()
+
+widgets.interact(explore, method=widgets.Dropdown(options=pet_names + BUCKET_METHODS + CR_METHODS, value="makkink"),
+                 scale=widgets.ToggleButtons(options=["daily", "monthly", "annual"], value="monthly"),
+                 version=widgets.ToggleButtons(options=["default", "calibrated"]));
+
+# %% [markdown]
+# ## 13 Eddy covariance: ICOS DE-Tha (Tharandt), optional
+#
+# AMBAV is a model; eddy covariance measures ET. ICOS DE-Tha is a spruce forest about 25 km SW of
+# Dresden (50.96° N, 13.57° E, 388 m). Put the two ICOS ETC L2 interim files into `docs/examples/data/`:
+# - `ICOSETC_DE-Tha_FLUXES_INTERIM_L2.zip`
+# - `ICOSETC_DE-Tha_METEOSENS_INTERIM_L2.zip`
+#
+# `et.forcing.icos.etc_l2` builds daily forcing from the tower meteorology. Observed ET comes from
+# LE, gap-filled from the mean diurnal course. `et_obs_ebc` also closes the energy balance
+# (Bowen ratio kept).
+#
+# Again two scales: **daily** and **monthly** (5 years are too few for an annual level).
+#
+# **Data citation (required, CC BY 4.0):** ICOS RI et al. (2026): *Ecosystem final quality (L2)
+# product in ETC-Archive and associated formats, INTERIM release 2026-2*. ICOS ERIC, Carbon Portal.
+# https://doi.org/10.18160/JX1S-VXZQ
+
+# %%
+FLX = DATA / "ICOSETC_DE-Tha_FLUXES_INTERIM_L2.zip"
+MET = DATA / "ICOSETC_DE-Tha_METEOSENS_INTERIM_L2.zip"
+HAVE_ICOS = FLX.exists() and MET.exists()
+if HAVE_ICOS:
+    tha = et.forcing.icos.etc_l2(FLX, MET, 50.962597, 13.565333, 388.0, wind_height=42.0).loc["2021":"2026-08"]
+    tha["wind"] = et.forcing.wind_2m(tha.wind, 42.0)          # crude over forest, see text
+    N = et.daylight_hours(tha.index, tha.attrs["lat"])
+    ra = et.extraterrestrial_r(tha.index, tha.attrs["lat"])
+    tha["n"] = (N * ((tha.rs / ra - 0.25) / 0.5).clip(0, 1)).to_numpy()   # sunshine from SW_IN (for Morton)
+    Xt = tha.drop(columns=["et_obs", "et_obs_ebc", "et_cov", "swc"])
+    Xt.attrs = tha.attrs
+    yt = tha.et_obs_ebc
+    print(f"days with observed ET: {yt.notna().sum()}; ET (EBC) {yt.mean() * 365:.0f} mm/a, raw {tha.et_obs.mean() * 365:.0f} mm/a")
+else:
+    print("ICOS files not found: section 13 is skipped.")
+
+# %%
+if HAVE_ICOS:
+    tcal, ttest = slice("2021", "2023"), slice("2024", "2026")
+    monthly_mean = lambda s, k=15: s.resample("MS").mean().where(s.notna().resample("MS").sum() >= k)
+    Xtm = Xt.resample("MS").mean()
+    Xtm.attrs = Xt.attrs
+    names = ["szilagyi", "morton_crae", "granger_gray", "mcnaughton_black", "evap_19"]
+    rows = []
+    for n in names:
+        est = make(n) if n != "mcnaughton_black" else et.PET(n)
+        if n == "evap_19":                                   # daily model, aggregated to months
+            est.fit(Xt.loc[tcal], yt.loc[tcal])
+            d_sim = pd.Series(est.predict(Xt), index=Xt.index)
+            m_sim = monthly_mean(d_sim.where(yt.notna()), 1)
+        else:                                                # monthly models, also run on daily input
+            est.fit(Xtm.loc[tcal], monthly_mean(yt).loc[tcal])
+            m_sim = pd.Series(est.predict(Xtm), index=Xtm.index)
+            d_sim = pd.Series(est.predict(Xt), index=Xt.index)
+        rows.append({"method": n,
+                     "KGE daily": et.inspection.kge(d_sim.loc[ttest], yt.loc[ttest]),
+                     "KGE monthly": et.inspection.kge(m_sim.loc[ttest], monthly_mean(yt).loc[ttest])})
+    icos_scores = pd.DataFrame(rows).set_index("method")
+    fig = px.scatter(icos_scores.reset_index(), x="KGE daily", y="KGE monthly", text="method",
+                     title="DE-Tha, test years 2024–26: daily vs monthly skill (calibrated on 2021–23)")
+    fig.update_traces(textposition="top center")
+    fig.show()
+    display(icos_scores.round(2))
+
+# %% [markdown]
+# ## Summary and exercises
+#
+# - At one station the PET methods span several hundred mm/a. Calibration removes biases but not
+#   missing drivers.
+# - Daily and annual skill are different questions. The integration plot shows which methods are
+#   right for the right reason.
+# - The CR methods respond to humidity in the opposite direction to PET: an independent physical check.
+#
+# **Try it yourself**
+# 1. Change `STATION` (e.g. `"Görlitz"`, `"Potsdam"`, `"Hohenpeißenberg"`). Does the method ranking change?
+# 2. Set `REFERENCE_AET = "aet_wheat_loam"`. Which bucket model adapts best to a crop?
+# 3. Swap `CALIBRATION_YEARS` and `TEST_YEARS`. Is the calibration stable?
+# 4. Weight the annual scale twice as much in the combined score. Which method wins now?

@@ -500,3 +500,34 @@ Inputs: P = 730, FAO-56 ETo = 735, φ = 1.01.
 - **Blocked (quarterly) permutation importance, evap_19:** rn 0.53 ≫ precip 0.09 > tmean,
   wind.
 - **Note:** with measured rn, pyet methods ignore rs, so rs importance is 0 by construction.
+
+## Example notebooks revised (2026-11-27)
+
+- **Problem:** the pyet notebooks 01–10 were broken after the phase-0 rename (`import etkit`
+  but `pyet.` calls). They used matplotlib and were hard to follow for students.
+- **All 11 notebooks were rewritten** from jupytext sources in `docs/examples/src`:
+  - a common setup cell (repository on `sys.path`)
+  - one "Your choices" cell per notebook
+  - plotly figures, "what to look for" notes and exercises
+  - every notebook executed in the course venv
+- **Corrections made on the way:**
+  - 02 (INCA): wind speed is now √(UU² + VV²), not (|UU| + |VV|)/2. The 10 m wind is converted
+    to 2 m. Sea-level pressure P0 is no longer used.
+  - 03 and 05 (KNMI): wind converted from 10 m to 2 m.
+- **Checks reproduced in the notebooks:**
+  - 06 (McMahon S19/S21): all steps within 0.3 %, including Morton CRAE.
+  - 10 (Guo et al. 2016 R package): 13 methods, KGE ≥ 0.99 and max |Δ| ≤ 0.08 mm d-1.
+  - 03: `makkink_knmi` vs KNMI EV24, bias −0.08 %.
+  - 04: FAO-56 vs CoAgMET ASCE, bias +0.3 %.
+- **Notebook 05:** calibration on 2001–10 worsens Priestley-Taylor's bias (−2 → −10 %) and
+  Oudin's KGE (0.88 → 0.85) in 2011–19, i.e. a non-stationary coefficient. The notebook points
+  this out.
+- **Notebook 11:** evaluation is now done at two levels.
+  - Daily (KGE, r, RMSE) and annual (KGE, r, pbias of annual sums), then integrated in a
+    daily-vs-annual KGE plot. Arrows run from default to calibrated, and a combined score is
+    the mean of the two KGEs.
+  - CR days with undefined ET (Rn ≈ 0) count as 0 in annual sums.
+  - At Chemnitz, calibration mostly lifts annual skill (bias removal). evap_19 is best for AET
+    at both scales (daily 0.90, annual 0.77); the linear buckets fail annually (+18 % bias).
+- **Package fix:** `morton._wrevap` no longer warns at RH = 100 % (v = v_D gives ξ = 1, as
+  intended).

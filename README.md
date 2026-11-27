@@ -159,6 +159,26 @@ Details in [docs/science.md](docs/science.md).
 
 ## Examples and documentation
 
+The notebooks in `docs/examples` run without installing ETkit (they add the repository to
+`sys.path`). Each has one **"Your choices"** cell to adapt station, period, methods and parameters,
+interactive plotly figures and exercises:
+
+| notebook | topic |
+|:--|:--|
+| 01 | first PET: one station, three method families, driver sensitivity |
+| 02 | PET on a grid (INCA NetCDF), maps and point check |
+| 03 | reproducing KNMI's Makkink |
+| 04 | FAO-56 vs an operational network (CoAgMET) |
+| 05 | calibration by hand and with `et.PET.fit`, split-sample test |
+| 06 | step-by-step worked examples (McMahon et al. 2013, incl. Morton CRAE) |
+| 07 | warming and the CO₂ effect on PET |
+| 08 | crop coefficients, dual Kc with irrigation and water stress |
+| 09 | PET from a climate projection: which methods are possible |
+| 10 | reproducing the pyet paper (benchmark, Europe grid, hindcast, projections) |
+| 11 | all ETkit methods at a DWD station; evaluation at daily and annual scale and their integration; driver importance; ICOS DE-Tha |
+
+Sources (readable jupytext scripts) and the build command are in `docs/examples/src`.
+
 The example notebooks in `docs/examples` come from pyet and have been switched to `import etkit`.
 
 ```python
