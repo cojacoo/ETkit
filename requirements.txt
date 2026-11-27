@@ -2,4 +2,4 @@ numpy>=1.16
 xarray>=0.18.0
 pandas>=1.2
 flake8
-pytest
+pytestscipy

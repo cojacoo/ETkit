@@ -28,10 +28,10 @@ def forcing():
 
 
 def test_every_public_method_is_registered():
-    homes = (et, et.aet, et.aet.budyko)
+    homes = (et, et.aet, et.aet.budyko, et.partition, et.indices)
     for name, m in registry.METHODS.items():
-        found = [getattr(h, name, None) for h in homes] + [et.aet.bucket.MODELS.get(name)]
-        assert m.func in found, name
+        found = [getattr(h, m.func.__name__, None) for h in homes] + [et.aet.bucket.MODELS.get(name)]
+        assert any(f is m.func for f in found), name
         assert set(m.params) <= set(m.defaults)
         assert all(p in registry.METHODS for p in m.parents), name
 

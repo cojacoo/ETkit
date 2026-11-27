@@ -9,3 +9,4 @@ from .drought import (
     spei,
     spi,
 )
+from .simple import aridity_index, eddi, esi, rdi

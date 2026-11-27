@@ -137,3 +137,37 @@ def daily(name_or_id, start=None, end=None, period="all", wind_height=10.0):
                           wind_height=wind_height, source="DWD CDC daily kl",
                           station_id=meta["station_id"], name=meta["name"])
     return df
+
+
+AMBAV = "https://opendata.dwd.de/climate_environment/CDC/derived_germany/soil/daily/historical/"
+
+
+def ambav(name_or_id, start=None, end=None):
+    """Daily AMBAV model output of DWD for one station (derived product, CC BY 4.0).
+
+    AMBAV is DWD's agrometeorological water-balance model (Löpmeier 1994).
+    Useful as a reference series: it is a model, not a measurement.
+
+    Returns a DataFrame [mm d-1, soil moisture in % of available water]:
+
+    ========  ==============================================================
+    pet_fao   VPGFAO, FAO-56 grass reference ET
+    pet_haude VPGH, Haude potential ET over grass
+    aet_grass_sand / aet_grass_loam   VRGS_AG / VRGL_AG, actual ET of grass
+    aet_wheat_sand / aet_wheat_loam   VRWS_AG / VRWL_AG, winter wheat
+    aet_maize_sand / aet_maize_loam   VRMS_AG / VRML_AG, maize
+    sm_grass_sand / sm_grass_loam     BFGS_AG / BFGL_AG, soil moisture 0–60 cm
+    ========  ==============================================================
+    """
+    sid = station(name_or_id)["station_id"]
+    raw = pd.read_csv(io.BytesIO(_get(f"{AMBAV}derived_germany_soil_daily_historical_v2_{sid}.txt.gz")),
+                      sep=";", compression="gzip", skipinitialspace=True, na_values=[-999])
+    raw.index = pd.to_datetime(raw["Datum"].astype(str), format="%Y%m%d")
+    cols = dict(VPGFAO="pet_fao", VPGH="pet_haude",
+                VRGS_AG="aet_grass_sand", VRGL_AG="aet_grass_loam",
+                VRWS_AG="aet_wheat_sand", VRWL_AG="aet_wheat_loam",
+                VRMS_AG="aet_maize_sand", VRML_AG="aet_maize_loam",
+                BFGS_AG="sm_grass_sand", BFGL_AG="sm_grass_loam")
+    df = raw[list(cols)].rename(columns=cols).astype(float).loc[start:end].asfreq("D")
+    df.attrs = dict(source="DWD CDC derived_germany/soil (AMBAV)", station_id=sid)
+    return df

@@ -15,6 +15,7 @@ import pandas as pd
 
 from . import aet, combination, radiation, temperature
 from .aet import bucket
+from . import indices, partition
 from .forcing.standard import ATTRS, COLUMNS
 
 # Signature arguments that are meteorological or site drivers, not parameters.
@@ -31,7 +32,7 @@ HUMIDITY = ("rh", "rhmax", "ea", "tmin")
 class Method:
     name: str
     func: object
-    kind: str  # PET | AET (later: E, T, Ei, index)
+    kind: str  # PET | AET | partition (E+T) | E | Ei | index
     family: str
     year: int
     reference: tuple  # bibtex keys of the original method
@@ -147,6 +148,36 @@ _ = [
            params=("nu",), bounds={"nu": (0.3, 10.0)}, timestep="long-term"),
     Method("zhang", aet.zhang, "AET", "budyko", 2001, ("zhang_response_2001",), ("budyko",),
            params=("w",), bounds={"w": (0.0, 5.0)}, timestep="long-term"),
+    # --- partitioning (E, T, Ei) ---
+    Method("fao56_dual_kc", partition.fao56_dual_kc, "partition", "crop coefficient", 1998,
+           ("allen_crop_1998",), ("pm_fao56",)),
+    Method("shuttleworth_wallace", partition.shuttleworth_wallace, "partition", "combination",
+           1985, ("shuttleworth_evaporation_1985",), ("pm",)),
+    Method("ritchie", partition.ritchie, "E", "soil evaporation", 1972, ("ritchie_model_1972",),
+           ("black",)),
+    Method("black", partition.black, "E", "soil evaporation", 1969, ("black_prediction_1969",)),
+    Method("boesten_stroosnijder", partition.boesten_stroosnijder, "E", "soil evaporation", 1986,
+           ("boesten_simple_1986",), ("black",)),
+    Method("kuzmin", partition.kuzmin, "E", "snow sublimation", 1953, ("gerics_lexikon_2012",)),
+    Method("rutter", partition.rutter, "Ei", "interception", 1971, ("rutter_predictive_1971",),
+           timestep="hourly"),
+    Method("gash", partition.gash, "Ei", "interception", 1995,
+           ("gash_analytical_1979", "gash_estimating_1995"), ("rutter",), timestep="storm/daily"),
+    # --- drought and aridity indices ---
+    Method("spi", indices.compute_spi, "index", "drought", 1993, ("mckee_relationship_1993",),
+           timestep="monthly"),
+    Method("spei", indices.compute_spei, "index", "drought", 2010,
+           ("vicente-serrano_multiscalar_2010",), ("spi",), timestep="monthly"),
+    Method("scpdsi", indices.compute_scpdsi, "index", "drought", 2004,
+           ("palmer_meteorological_1965", "wells_self-calibrating_2004"), timestep="monthly"),
+    Method("rdi", indices.rdi, "index", "drought", 2005, ("tsakiris_establishing_2005",),
+           timestep="monthly"),
+    Method("eddi", indices.eddi, "index", "drought", 2016, ("hobbins_evaporative_2016",),
+           timestep="monthly"),
+    Method("esi", indices.esi, "index", "drought", 2011, ("anderson_evaluation_2011",),
+           timestep="monthly"),
+    Method("aridity_index", indices.aridity_index, "index", "aridity", 1992,
+           ("middleton_world_1992",), timestep="long-term"),
 ] + [
     # --- single-store bucket models with MARRMoT stress functions ---
     Method(name, f, "AET", "bucket", 2019, ("knoben_modular_2019",),
