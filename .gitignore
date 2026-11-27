@@ -25,3 +25,4 @@ dist
 .DS_Store
 .venv/
 *.egg-info/
+docs/examples/data/ICOS*

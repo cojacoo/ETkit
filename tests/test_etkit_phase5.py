@@ -63,3 +63,20 @@ def test_penman_open_water_and_mcnaughton_black():
     b = et.mcnaughton_black(X.tmean, ea, rs_canopy=200.0, elevation=400.0)
     assert np.allclose(a, 2 * b)  # ET ∝ D / r_s
     assert (et.mcnaughton_black(X.tmean, et.calc_e0(X.tmean), elevation=400.0) == 0).all()
+
+
+def test_icos_etc_l2_reader(tmp_path):
+    t = pd.date_range("2022-06-01", periods=48 * 30, freq="30min")
+    ts = t.strftime("%Y%m%d%H%M")
+    le = np.full(len(t), 100.0)
+    le[::3] = -9999  # one third missing: filled from the mean diurnal course
+    pd.DataFrame({"TIMESTAMP_START": ts, "LE": le, "H": 50.0, "WS": 3.0}).to_csv(tmp_path / "f.csv", index=False)
+    met = {"TIMESTAMP_START": ts, "TA_1_1_1": 15.0, "RH_1_1_1": 70.0, "SW_IN_1_1_1": 200.0,
+           "NETRAD_1_1_1": 200.0, "PA_1_1_1": 97.0, "P_1_1_1": 0.1, "SWC_1_1_1": 20.0,
+           **{f"G_{i}_1_1": 20.0 for i in range(1, 5)}}
+    pd.DataFrame(met).to_csv(tmp_path / "m.csv", index=False)
+    d = et.forcing.icos.etc_l2(tmp_path / "f.csv", tmp_path / "m.csv", 51.0, 13.6, 388.0)
+    assert d.et_obs.iloc[5] == pytest.approx(100 * 0.0864 / 2.45)
+    assert d.et_obs_ebc.iloc[5] == pytest.approx(d.et_obs.iloc[5] * 180 / 150)  # (Rn-G)/(H+LE)
+    assert d.rs.iloc[5] == pytest.approx(200 * 0.0864) and d.precip.iloc[5] == pytest.approx(4.8)
+    assert d.et_cov.iloc[5] == pytest.approx(2 / 3)

@@ -53,3 +53,96 @@ def fluxnet(path, lat_deg=None, lon=None, elevation=None, le="LE_F_MDS"):
     if lat_deg is not None:
         df.attrs = site_attrs(lat_deg, lon, elevation, source=f"FLUXNET DD {path}")
     return df
+
+
+def _read_nested(path, usecols):
+    """CSV from a plain file, a zip, or an ICOS download zip that wraps a zip."""
+    if not str(path).endswith(".zip"):
+        return pd.read_csv(path, usecols=usecols, na_values=[-9999])
+    z = zipfile.ZipFile(path)
+    csv = [n for n in z.namelist() if n.endswith(".csv") and not n.startswith("!")]
+    if csv:
+        return pd.read_csv(z.open(csv[0]), usecols=usecols, na_values=[-9999])
+    inner = [n for n in z.namelist() if n.endswith(".zip")][0]
+    return _read_nested_bytes(z.read(inner), usecols)
+
+
+def _read_nested_bytes(content, usecols):
+    z = zipfile.ZipFile(io.BytesIO(content))
+    name = [n for n in z.namelist() if n.endswith(".csv")][0]
+    return pd.read_csv(z.open(name), usecols=lambda c: c in usecols, na_values=[-9999])
+
+
+def _hh_index(df):
+    df.index = pd.to_datetime(df.pop("TIMESTAMP_START").astype(str), format="%Y%m%d%H%M")
+    return df
+
+
+def _daily_mean(hh, min_cov):
+    return hh.resample("D").mean().where(hh.notna().resample("D").mean() >= min_cov)
+
+
+def _mdc_daily(s, days=7, min_raw=0.5):
+    """Daily mean of a half-hourly flux after mean-diurnal-course gap filling
+    (same half-hour, ±``days`` days); days with < ``min_raw`` measured
+    half-hours are NaN. Returns (daily mean, raw coverage)."""
+    tod = s.index.hour * 2 + s.index.minute // 30
+    wide = s.groupby([s.index.normalize(), tod]).first().unstack()
+    clim = wide.rolling(2 * days + 1, center=True, min_periods=3).mean()
+    cov = wide.notna().mean(axis=1)
+    daily = wide.fillna(clim).mean(axis=1).where(cov >= min_raw)
+    return daily.asfreq("D"), cov.asfreq("D")
+
+
+def etc_l2(fluxes, meteo, lat_deg, lon, elevation, wind_height=None, min_cov=0.75):
+    """Daily forcing and observed ET from ICOS ETC L2 *interim* files.
+
+    Data: ICOS RI et al. (2026), Ecosystem final quality (L2) product in
+    ETC-Archive and associated formats, INTERIM release 2026-2, ICOS ERIC
+    Carbon Portal, https://doi.org/10.18160/JX1S-VXZQ (CC BY 4.0)
+    :cite:p:`icos_etc_l2_interim_2026`. Cite it when you use the data.
+
+    fluxes: ``ICOSETC_<site>_FLUXES_INTERIM_L2`` (.csv or the ICOS .zip);
+    meteo:  ``ICOSETC_<site>_METEOSENS_INTERIM_L2``.
+    Uses the main sensors (suffix _1_1_1); G is the mean of the four plates.
+    Meteorology: daily means (sums for P) where ≥ ``min_cov`` of the
+    half-hours are valid. Wind is the sonic WS at measurement height
+    (``wind_height`` kept in attrs; convert before using 2 m methods).
+
+    Observed ET [mm d-1]:
+      et_obs      from LE after mean-diurnal-course gap filling
+                  (days with < 50 % measured half-hours are NaN)
+      et_obs_ebc  et_obs × (Rn − G)/(H + LE): daily energy-balance closure
+                  correction preserving the Bowen ratio (only where the
+                  closure ratio lies in [0.5, 2])
+      et_cov      share of measured LE half-hours
+    """
+    flx = _hh_index(_read_nested(fluxes, ["TIMESTAMP_START", "LE", "H", "WS"]))
+    mcols = ["TIMESTAMP_START", "TA_1_1_1", "RH_1_1_1", "SW_IN_1_1_1", "NETRAD_1_1_1",
+             "PA_1_1_1", "P_1_1_1", "SWC_1_1_1"] + [f"G_{i}_1_1" for i in range(1, 5)]
+    met = _hh_index(_read_nested(meteo, mcols))
+    ta = met["TA_1_1_1"]
+    df = pd.DataFrame({
+        "tmean": _daily_mean(ta, min_cov),
+        "tmax": ta.resample("D").max().where(ta.notna().resample("D").mean() >= min_cov),
+        "tmin": ta.resample("D").min().where(ta.notna().resample("D").mean() >= min_cov),
+        "rh": _daily_mean(met["RH_1_1_1"], min_cov),
+        "rs": _daily_mean(met["SW_IN_1_1_1"], min_cov) * 0.0864,
+        "rn": _daily_mean(met["NETRAD_1_1_1"], min_cov) * 0.0864,
+        "g": _daily_mean(met.filter(like="G_").mean(axis=1), min_cov) * 0.0864,
+        "pressure": _daily_mean(met["PA_1_1_1"], min_cov),
+        "precip": met["P_1_1_1"].resample("D").sum(min_count=1).where(
+            met["P_1_1_1"].notna().resample("D").mean() >= min_cov),
+        "wind": _daily_mean(flx["WS"], min_cov),
+        "swc": _daily_mean(met["SWC_1_1_1"], min_cov),
+    })
+    le, cov = _mdc_daily(flx["LE"])
+    h, _ = _mdc_daily(flx["H"])
+    df["et_obs"] = le * 0.0864 / LAMBDA
+    df["et_obs_ebc"] = df.et_obs * ((df.rn - df.g) / 0.0864 / (h + le)).where(
+        lambda r: r.between(0.5, 2))
+    df["et_cov"] = cov
+    df = df.asfreq("D")
+    df.attrs = site_attrs(lat_deg, lon, elevation, wind_height=wind_height,
+                          source=f"ICOS ETC L2 interim ({fluxes}, {meteo})")
+    return df

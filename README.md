@@ -59,6 +59,10 @@ $^a$ $T_{max}$ and $T_{min}$ can also be provided. $^b$ $RH_{max}$ and $RH_{min}
 | Thornthwaite | `thornthwaite` | PET (monthly, spread to daily) | T, Lat. | Thornthwaite (1948); Willmott et al. (1985) for T ≥ 26.5 °C |
 | Szilagyi (nonlinear CR) | `szilagyi` | ETact, calibration-free complementary relationship; monthly | T, RH, R, u2, Lat., El. | Szilagyi et al. (2017); Szilagyi (2021) |
 | Szilagyi-Jozsa | `szilagyi_jozsa` | ETact, symmetric linear CR | T, RH, R, u2 (optional), Lat., El. | Szilagyi & Jozsa (2008) |
+| Morton CRAE / CRWE | `aet.morton_crae`, `aet.morton_crwe` | ETact (areal) / shallow-lake evaporation, WREVAP | T, RH, sunshine, Lat., El., P | Morton (1983a,b); McMahon et al. (2013) |
+| Turc-Wendling | `turc_wendling` | grass reference PET (Germany) | T, Rs, El. | Wendling (1995) |
+| Penman open water | `penman_open_water` | open-water evaporation | T, RH, R, u2 | Penman (1956) via McMahon et al. (2013) |
+| McNaughton-Black | `mcnaughton_black` | imposed (forest) ET | T, RH, r_s | McNaughton & Black (1973) |
 | Brutsaert-Stricker (AA) | `brutsaert_stricker` | ETact, advection-aridity CR | T, RH, R, u2, Lat., El. | Brutsaert & Stricker (1979) |
 | Granger-Gray | `granger_gray` | ETact, generalised Penman | T, RH, R, u2, Lat., El. | Granger & Gray (1989) |
 | Bucket models | `aet.bucket.evap_1` … `evap_23`, `et.AET("evap_19")` | ETact, MARRMoT stress functions with a single-store water balance | P, PET | Knoben et al. (2019); Burns et al. (2026) |
@@ -132,13 +136,18 @@ et.inspection.elasticity(et.PET("pm_fao56"), X)                   # (ΔET/ET)/(�
 et.inspection.permutation_importance(pipe, X, et_obs, block="Y")  # shuffles whole years
 ```
 
+ICOS ETC L2 interim files (fluxes + meteo) are read by `et.forcing.icos.etc_l2`, with gap-filled
+and energy-balance-corrected daily ET. Data citation: ICOS RI et al. (2026), Ecosystem final quality
+(L2) product in ETC-Archive and associated formats, INTERIM release 2026-2,
+[doi:10.18160/JX1S-VXZQ](https://doi.org/10.18160/JX1S-VXZQ) (CC BY 4.0).
+
 Reference data: `et.forcing.dwd.ambav(station)` loads DWD's AMBAV output (FAO-56 ETo and
 actual ET for grass, wheat and maize). `et.forcing.icos.fluxnet(path)` reads ICOS /
 FLUXNET daily files (download them yourself after accepting the licence).
 
 **Demo:** [`docs/examples/11_etkit_demo_dwd.ipynb`](docs/examples/11_etkit_demo_dwd.ipynb)
-runs every method on DWD Chemnitz 2015–2025, evaluates against AMBAV and analyses driver
-importance.
+runs every method on DWD Chemnitz 2015–2025, evaluates against AMBAV and against eddy-covariance
+ET at ICOS DE-Tha (Tharandt), and analyses driver importance.
 
 ## Changes to pyet
 

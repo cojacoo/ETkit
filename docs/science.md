@@ -394,3 +394,109 @@ Inputs: P = 730, FAO-56 ETo = 735, φ = 1.01.
   different information (r ≤ 0.44). 2018–2020 and 2022 stand out as droughts.
 - **Gash with illustrative spruce parameters** gives 44 % of P. That is high, because
   every drizzle day counts as an unsaturated storm (Ei = cP).
+
+## Phase 5: Morton, Turc-Wendling, open water, McNaughton-Black (2026-11-27)
+
+### Sources
+
+- **McMahon et al. (2013), HESS 17, 1331, Supplement** [mcmahon_estimating_2013]: S4 (Penman
+  open water), S7 (Morton models), S20 (WREVAP Fortran 90 listing), S21 (worked examples).
+  The text was extracted locally with pdftotext.
+- Turc-Wendling, two sources that disagree:
+  - Ruhr-Uni Bochum, Formelsammlung Hydrologie und Wasserwirtschaft (2022): c = 162,
+    (1 + 0.0003 H), H = 0 below 200 m and capped at 600 m, fk = 0.6 within 50 km of the coast,
+    R_G in J cm-2 d-1.
+  - LANUV NRW Klimaatlas, Methodik Klimatische Wasserbilanz, after Wendling (1995)
+    [wendling_berechnung_1995]: c = 165, (1 + 0.00019 h), h capped at 600 m, k = 0.5 at the
+    coast. It labels R_G as "W/m²", which must be a typo: the result is only plausible
+    with J cm-2 d-1.
+- **Not found:** DVWK-M 238 (1996) itself (the DWA shop link is dead). Turc-Ivanov, Richter
+  (open water), the monthly Haude factor table and Ernstberger forest factors therefore
+  remain **open**; they need DVWK-M 238 / DWA-M 504.
+- Flint & Childs (1991) PT α(θ): only the abstract was available (α ≈ 0.9 near field
+  capacity, limitation below θ ≈ 0.14), so it is **not implemented**.
+
+### Morton CRAE / CRWE (`etkit.aet.morton`)
+
+- Vectorised port of WREVAP, Morton (1983a, Appendix C) [morton_operational_1983,
+  morton_operational_1983b]: C-1 … C-39, with Morton's units (W m-2, mbar).
+- **The Alice Springs (July 1980) worked example is reproduced** (test):
+  - G 181.20 (181.22) and RT 39.11 (39.13) W m-2
+  - TP 9.196 (9.196) °C
+  - ETP 3.0535 (3.0543), ETW 1.7080 (1.7083) and ET 0.3625 (0.3624) mm d-1
+- **Typos in the printed supplement, resolved by the Fortran and the worked numbers:**
+  - S7.5 has v*_a, but C-32 needs v_D (only v_D gives δTP = −2.5053).
+  - S21.37 prints exp(0.021 Z°), but C-15 needs 0.012 (only 0.012 gives a0 = 0.3540).
+  - S21 C-2 uses |φ|/42, as in the Fortran.
+- **CRWE worked table not reproducible:**
+  - Its radiation steps match (G 176.46 vs 176.47, RW 74.43 vs 74.45).
+  - Its f_T = 28.243 needs an unclipped stability factor ξ = 0.9145, against S7.4/C-29a
+    (ξ ≥ 1) and the Fortran. Even unclipped, EP is 119.5 (table 122.4).
+  - ETkit follows the Fortran. **TODO:** check against Morton (1983b) or the original
+    WREVAP.
+- Calibrations:
+  - "morton1983": b1 = 14, b2 = 1.2, fz = 28.
+  - "wang2001": 13.4, 1.13, 29.2 (α_PT = 1.26, active in the McMahon Fortran).
+  - Lower α_PT does *not* mean lower monthly ETW: a higher fz raises TP and Δ_P.
+- **Inputs:** monthly means of T, RH, sunshine n and mean annual P (for the albedo). Measured
+  rs can replace Morton's G (as in Szilagyi & Jozsa 2008).
+- **Chemnitz 2015–2025 (monthly):** CRAE ETP 930, ETW 703 and ET 477 mm a-1, against AMBAV
+  grass/loam 482. CRWE EW is 708.
+
+### Other PET
+
+- `turc_wendling`:
+  - Default "wendling1995", which is closer to DWD's FAO-56 ETo at Chemnitz: −14 %, KGE 0.79.
+    The "dvwk" variant gives −16 %, KGE 0.77.
+  - Turc-Wendling is generally low against FAO-56 here (641–656 vs 765 mm a-1).
+- `penman_open_water` [mcmahon_estimating_2013, S4]: albedo 0.08 and the Penman (1956) wind
+  function 1.313 + 1.381 u2. At Chemnitz it gives 1012 mm a-1 vs 942 for the 1948 grass
+  default, because the lower albedo outweighs the halved wind term. There is no heat-storage
+  term, so it is meant for shallow water on monthly or longer scales.
+- `mcnaughton_black` [mcnaughton_study_1973]: imposed evaporation ρ c_p D/(γ r_s).
+  - r_s = 100 s m-1 is an ETkit placeholder (956 mm a-1 at Chemnitz); calibrate it.
+
+## ICOS DE-Tha evaluation (2026-11-27)
+
+### Data
+
+- ICOS ETC L2 interim, release 2026-2 [icos_etc_l2_interim_2026]. **Cite:** ICOS RI et al.
+  (2026), https://doi.org/10.18160/JX1S-VXZQ, CC BY 4.0.
+- Files: `ICOSETC_DE-Tha_FLUXES_INTERIM_L2.zip` and `..._METEOSENS_INTERIM_L2.zip`,
+  half-hourly, 2020-01 to 2026-08. The user downloaded them; they are not in git
+  (.gitignore).
+- Site metadata from the ICOS SPARQL endpoint: 50.962597 N, 13.565333 E, 388 m.
+
+### Reader `forcing.icos.etc_l2`
+
+- Main sensors (_1_1_1); G is the mean of four plates.
+- Meteorology needs at least 75 % valid half-hours per day; sonic WS comes from the fluxes
+  file (the meteo WS has 31 % coverage).
+- LE gap filling: mean diurnal course (same half-hour, ±7 days); a day needs at least 50 %
+  measured half-hours.
+- `et_obs_ebc` = et_obs × (Rn − G)/(H + LE), daily, where the ratio lies in [0.5, 2].
+- Wind height 42 m from memory of the tower setup (**TODO:** confirm in the ICOS station
+  metadata). It is converted to 2 m with FAO-56 eq. 47, which is crude over forest.
+
+### 2021–2026 results
+
+- **Water balance:** ET raw 414, ET EBC 569, P 697 mm a-1. Median closure (LE+H)/(Rn−G) is
+  0.87. Coverage is about 60 % of LE half-hours, with a long meteo gap in 2021–2022.
+- **Monthly, uncalibrated, against ET_EBC (KGE):**
+  - Morton CRAE is best, at 0.53 and pbias +7 %.
+  - All CR methods correlate at r = 0.87–0.92 but overestimate: Szilagyi +36 %, AA +66 %,
+    SJ2008 +81 %.
+  - McNaughton-Black (r_s = 100) overestimates by +112 %.
+- **Calibrated on 2021–23, tested on 2024–26:**
+  - McNaughton-Black 0.64 (fitted r_s), Szilagyi 0.54, Morton 0.39, AA and SJ 0.26.
+  - Granger-Gray and Morton have no free parameters, so their scores only reflect the test
+    period.
+- **Daily buckets (PET = FAO-56 → evap_N), test period:** evap_19 KGE 0.71, NSE 0.43;
+  evap_3/23 0.68.
+- **Bucket state vs. measured SWC:** r = 0.53, with SWC not used in calibration. The model
+  gets the seasonal drying but saturates too often in winter.
+- **Elasticities (DE-Tha):** Szilagyi rn 1.26, rh +1.31; Morton (own radiation scheme)
+  rs 2.24, rh 2.39; McNaughton-Black rh −2.34 (pure D control); bucket precip 0.36.
+- **Blocked (quarterly) permutation importance, evap_19:** rn 0.53 ≫ precip 0.09 > tmean,
+  wind.
+- **Note:** with measured rn, pyet methods ignore rs, so rs importance is 0 by construction.

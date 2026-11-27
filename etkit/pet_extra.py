@@ -3,7 +3,7 @@
 import inspect
 
 from .combination import penman
-from .meteo_utils import calc_e0, calc_lambda, calc_press, calc_psy, calc_rho
+from .meteo_utils import calc_e0, calc_ea, calc_lambda, calc_press, calc_psy, calc_rho
 from .utils import clip_zeros, pet_out
 
 # (constant, elevation coefficient) of the two published Turc-Wendling variants
@@ -58,7 +58,7 @@ penman_open_water.__signature__ = _sig.replace(parameters=[
     for p in _sig.parameters.values()])
 
 
-def mcnaughton_black(tmean, ea, rs_canopy=100.0, pressure=None, elevation=None,
+def mcnaughton_black(tmean, ea=None, rh=None, rs_canopy=100.0, pressure=None, elevation=None,
                      clip_zero=True):
     """Imposed evaporation of a well-coupled (tall, rough) canopy,
     :cite:t:`mcnaughton_study_1973`.
@@ -69,11 +69,12 @@ def mcnaughton_black(tmean, ea, rs_canopy=100.0, pressure=None, elevation=None,
     resistance, so ET follows the vapour pressure deficit D and r_s, not the
     available energy (decoupling coefficient Ω → 0, Jarvis & McNaughton 1986).
 
-    ea: actual vapour pressure [kPa]; rs_canopy: canopy (bulk stomatal)
+    ea: actual vapour pressure [kPa], or rh: mean relative humidity [%]; rs_canopy: canopy (bulk stomatal)
     resistance [s m-1]. The 100 s m-1 default is an ETkit choice for a
     transpiring conifer canopy, not a published constant: calibrate it.
     """
     pressure = calc_press(elevation, pressure)
+    ea = calc_ea(tmean=tmean, rh=rh, ea=ea)
     d = (calc_e0(tmean) - ea).clip(lower=0)
     rcp = calc_rho(pressure, tmean, ea) * 1.013e-3 * 86400  # MJ m-3 K-1 per day
     et = rcp * d / (calc_psy(pressure) * rs_canopy) / calc_lambda(tmean)
