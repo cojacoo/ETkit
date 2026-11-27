@@ -726,3 +726,59 @@ The user questioned "Palmer's internal ET" and suspected more problems.
   the monthly-mean SWC, r = 0.85 (start), 0.86 (mid-month mean), 0.77 (end); AWC 100 mm, FAO-56.
 - **Precipitation forcing is not the limit:** replacing the station P by tower P in 2021–26 does
   not raise the correlations (SPEI-3 0.59 → 0.52, scPDSI 0.50 → 0.53).
+
+## Two-stage surface evaporation in Palmer's bucket (2026-11-27)
+
+Tested whether the +15–32 % AET bias at DE-Tha comes from Palmer's surface layer evaporating at
+the potential rate. Option `evaporation="two_stage"` in `palmer_water_balance`, `compute_scpdsi`,
+`scpdsi_from_mm`, `scpdsi` and `_water_balance`; the default `"palmer"` is bit-identical to the
+previous code (regression test pins the values of commit 19b74ac).
+
+- **Stage-2 rate** `partition.shokri_or(tmean, rh, d=0.25, porosity=0.40)`, Shokri & Or (2011)
+  eq. 3: e2 = (θa^2.5/φ)·D_atm·(C_sat − C∞)/ξ.
+  - θa^2.5/φ from Moldrup et al. (2000). The layer above the vaporization plane is dry, so θa = φ
+    and the ratio is φ^1.5 (the paper does not say which θa it used).
+  - ξ/a = c·Bo^−0.48, Bo = Δρ g a²/γ, a = d/3 (Glover & Walker 2009, as cited). The paper gives
+    only the exponent (−0.48 fitted, −0.47 percolation theory); c = 10^0.56 ≈ 3.6 is read off the
+    fitted line in Fig. 6a. Because ξ ∝ a^0.04, ξ ≈ 7.8–9.3 mm for d = 0.026–2 mm, inside the
+    3–14 mm of Fig. 6b.
+  - Δρ = 1000 kg m-3, D_atm = 2.5e-5 m2 s-1 (paper, sect. 4.4); γ = 0.072 N m-1 (not stated);
+    C_sat from FAO-56 e° and the ideal gas law; C∞ = C_sat·RH (same temperature).
+  - Check: 0.224 mm sand, 25 °C, RH 20.6 %, φ 0.41 → ξ = 8.5 mm, e2 = 1.22 mm d-1 (paper range
+    0.5–2.5).
+  - **Not reproduced:** the paper's own limits (sect. 4.4: 3.37 mm d-1 clay, 0.71 sand, at 25 °C,
+    RH 60 %) come out 0.83 and 0.19 here, a factor ≈ 4 lower, with the ratio between them about
+    right. Their C_sat = 27 g m-3 at 25 °C (ours 23.0) explains only 1.17. Unresolved.
+  - Dresden-Klotzsche climate: e2 = 0.06 (Dec–Jan) to 0.39 (Jul) mm d-1, i.e. 2–12 mm per month.
+- **Monthly integral** (dry month, D = PET − P spread evenly; stage-1 water W1 = Ss − (25.4 − U)):
+  - stage 1 for the fraction f1 = W1/D of the month, then stage 2:
+    Ls = D if W1 ≥ D, else W1 + min(e2·(1 − f1), D − W1, Ss − W1);
+  - U = 9 mm (Ritchie 1972; the `partition.ritchie` default); e2 ≥ D/month gives Palmer back.
+  - Lower layer unchanged (computed from Palmer's surface loss): it stands for root uptake, which
+    the vapour-diffusion limit of the topsoil does not restrict; the unmet demand is not shifted
+    to the roots. So ET(two_stage) ≤ ET(palmer) per month for the same state.
+  - Not resolved: rain inside a dry month that restarts stage 1.
+- **Results** (pm_fao56, 66 tower months 2021–2026-08, tower ET (EBC) 460 mm a-1):
+
+  | AWC | scheme | AET [mm a-1] | bias | r(AET, tower) | r(storage, SWC) | r(scPDSI, SWC anomaly) |
+  |---|---|---|---|---|---|---|
+  | 100 | palmer | 598 | +30.2 % | 0.74 | 0.84 | 0.52 |
+  | 100 | two_stage | 595 | +29.4 % | 0.78 | 0.85 | 0.52 |
+  | 150 | palmer | 614 | +33.6 % | 0.79 | 0.79 | 0.55 |
+  | 150 | two_stage | 615 | +33.9 % | 0.83 | 0.78 | 0.56 |
+
+  - Insensitive to U (5 → 15 mm: 594–596) and texture (d = 0.05 mm, φ = 0.5: 595). Even e2 = 0
+    only reaches 579 mm a-1 (+26 %).
+  - Monthly timing improves a little (r +0.04), the annual bias does not.
+- **Why it cannot work:** in a dry month Palmer's ET = P + Ls + Lu ≥ P. Over the tower months
+  P = 609 mm a-1 already exceeds tower ET (460); the soil loss L is only ≈ 100 mm a-1. The bias
+  sits in "all rain of a dry month evaporates" and "no drainage unless the bucket is full", not in
+  the surface-layer rate. Water held back by stage 2 is evaporated later or spills as runoff
+  (+3 mm a-1).
+- **Applicability.** Shokri & Or is lab physics: packed sand and glass-bead columns, no roots, no
+  litter, constant 25 °C. What carries over is the order of magnitude (ξ of a few mm, e2 well
+  below PET once the surface dries). A spruce stand has litter (an extra, thicker diffusion layer,
+  so e2 lower still), interception and root uptake dominate ET, and the monthly step loses the
+  wetting–drying cycles.
+- **Open questions:** the factor ≈ 4 with the paper's sect. 4.4 limits; a drainage term (e.g.
+  percolation below field capacity) and an interception loss on P would address the real bias.

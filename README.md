@@ -72,9 +72,10 @@ $^a$ $T_{max}$ and $T_{min}$ can also be provided. $^b$ $RH_{max}$ and $RH_{min}
 | FAO-56 dual Kc | `partition.fao56_dual_kc` | E + T with surface and root-zone balance | ETo, P, Kcb, u2, RHmin | Allen et al. (1998) |
 | Shuttleworth-Wallace | `partition.shuttleworth_wallace` | two-source E + T | T, Rn, ea, u2, LAI | Shuttleworth & Wallace (1985) |
 | Soil evaporation | `partition.ritchie`, `black`, `boesten_stroosnijder` | E after wetting | Ep(soil), P | Ritchie (1972); Black et al. (1969); Boesten & Stroosnijder (1986) |
+| Stage-2 evaporation rate | `partition.shokri_or` | e2 by vapour diffusion below the vaporization plane [mm d-1] | T, RH (, d, φ) | Shokri & Or (2011); Moldrup et al. (2000) |
 | Interception | `partition.gash`, `partition.rutter` | Ei | P (, Ep) | Gash et al. (1995); Rutter et al. (1971) |
 | Snow sublimation | `partition.kuzmin` | E from snow | T, u, ea | Kuzmin (1953) |
-| Palmer water balance | `indices.palmer_water_balance` | the bucket inside scPDSI (AET, runoff, storage) | P, PET, AWC | Palmer (1965) |
+| Palmer water balance | `indices.palmer_water_balance` | the bucket inside scPDSI (AET, runoff, storage); `evaporation="two_stage"` (also in `compute_scpdsi`) limits the surface layer to stage 1 (9 mm) + the stage-2 rate e2 | P, PET, AWC (, e2) | Palmer (1965); Shokri & Or (2011) |
 | RDI, EDDI, ESI, aridity index | `indices.rdi`, `eddi`, `esi`, `aridity_index` | drought / aridity index | P, PET (, AET) | Tsakiris & Vangelis (2005); Hobbins et al. (2016); Anderson et al. (2011); UNEP (1992) |
 | scPDSI | `indices.compute_scpdsi` | drought index | P, PET | Wells et al. (2004) |
 | SPI | `indices.compute_spi` | drought index | P | McKee et al. (1993) |

@@ -45,11 +45,38 @@ def _reshape_to_2d(values, ncols=12):
 # Palmer: Water Balance
 # ===========================================================================
 
-def _water_balance(awc, pet, precip):
-    """Two-layer water balance accounting (Palmer, 1965; Alley, 1984)."""
+def _water_balance(awc, pet, precip, evaporation="palmer", e2=None, u=9 * MM_TO_INCHES):
+    """Two-layer water balance accounting (Palmer, 1965; Alley, 1984).
+
+    ``evaporation="palmer"`` (default): the surface layer (1 inch) loses water
+    at the potential rate. ``"two_stage"``: only its top ``u`` [inches] does
+    (stage 1, capillary supply, :cite:t:`ritchie_model_1972`'s U); the rest
+    leaves at most at the stage-2 diffusion rate ``e2`` [inches per month,
+    scalar or one per month], e.g. from :func:`etkit.partition.shokri_or`.
+
+    Monthly integral of a dry month (P < PET, net demand D = PET − P spread
+    evenly over the month; stage-1 water W1 = Ss − (1 inch − u), ≥ 0):
+    stage 1 lasts the fraction f1 = W1/D of the month, stage 2 the rest, so
+
+        Ls = D                                    if W1 ≥ D
+        Ls = W1 + min(e2 (1 − f1), D − W1, Ss − W1)   otherwise.
+
+    With e2 ≥ D/month this is Palmer's Ls again. The lower layer is left as in
+    Palmer (its loss is computed from Palmer's surface loss): it stands for
+    root uptake, which the vapour-diffusion limit of the topsoil does not
+    restrict, and the unmet surface demand is not shifted to the roots. Hence
+    ET(two_stage) ≤ ET(palmer) in every month for the same state. Rain within
+    a dry month that restarts stage 1 is not resolved (a monthly model).
+    """
     pet = pet.flatten()
     precip = precip.flatten()
     total_months = pet.shape[0]
+    if evaporation not in ("palmer", "two_stage"):
+        raise ValueError(f"evaporation must be 'palmer' or 'two_stage', not {evaporation!r}")
+    if evaporation == "two_stage":
+        if e2 is None:
+            raise ValueError("two_stage needs the stage-2 rate e2, e.g. from etkit.partition.shokri_or")
+        e2 = np.broadcast_to(np.asarray(e2, dtype=np.float64).flatten(), (total_months,))
 
     ET = np.zeros(total_months)
     PR = np.zeros(total_months)
@@ -118,6 +145,11 @@ def _water_balance(awc, pet, precip):
                 Ss = 0.0
                 Lu = min(((abs(B) - Ls) * Su0) / awc if awc > 0 else 0.0, Su0)
                 Su = Su0 - Lu
+            if evaporation == "two_stage":
+                w1 = max(Ss0 - (Ss_awc - u), 0.0)        # stage-1 water left
+                if w1 < abs(B):
+                    Ls = w1 + min(e2[k] * (1 - w1 / abs(B)), abs(B) - w1, Ss0 - w1)
+                    Ss = Ss0 - Ls
             Rs = 0.0
             Ru = 0.0
             ro_k = 0.0
@@ -792,9 +824,13 @@ def _self_calibrate(pdsi_values, sczindex_values,
 # ===========================================================================
 
 def scpdsi(precip_time_series, pet_time_series, awc,
-           data_start_year, calibration_start_year, calibration_end_year):
+           data_start_year, calibration_start_year, calibration_end_year,
+           evaporation="palmer", e2=None, u=9 * MM_TO_INCHES):
     """
     Compute scPDSI and related indices. All inputs in **inches**.
+
+    ``evaporation``, ``e2`` [inches per month] and ``u`` [inches]: surface-layer
+    evaporation scheme of the water balance, see :func:`_water_balance`.
 
     :param precip_time_series: 1-D monthly precipitation [inches]
     :param pet_time_series: 1-D monthly PET [inches]
@@ -817,7 +853,8 @@ def scpdsi(precip_time_series, pet_time_series, awc,
     if isinstance(awc, np.ndarray) and awc.size >= 1:
         awc = float(awc.flat[0])
 
-    ET, PR, R, RO, PRO, L, PL = _water_balance(awc, pet_time_series, precip_time_series)
+    ET, PR, R, RO, PRO, L, PL = _water_balance(awc, pet_time_series, precip_time_series,
+                                                evaporation, e2, u)
 
     original_length = precip_time_series.size
     pad_months = (12 - (precip_time_series.size % 12)) % 12
@@ -853,8 +890,10 @@ def scpdsi(precip_time_series, pet_time_series, awc,
 
 
 def scpdsi_from_mm(precip_mm, pet_mm, awc_mm,
-                   data_start_year, calibration_start_year, calibration_end_year):
-    """Convenience wrapper: compute scPDSI from data in millimeters."""
+                   data_start_year, calibration_start_year, calibration_end_year,
+                   evaporation="palmer", e2_mm=None, u_mm=9.0):
+    """Convenience wrapper: compute scPDSI from data in millimeters
+    (``e2_mm``: stage-2 evaporation [mm per month], ``u_mm``: stage-1 capacity [mm])."""
     return scpdsi(
         np.asarray(precip_mm) * MM_TO_INCHES,
         np.asarray(pet_mm) * MM_TO_INCHES,
@@ -862,12 +901,28 @@ def scpdsi_from_mm(precip_mm, pet_mm, awc_mm,
         data_start_year,
         calibration_start_year,
         calibration_end_year,
+        evaporation,
+        None if e2_mm is None else np.asarray(e2_mm, dtype=np.float64) * MM_TO_INCHES,
+        u_mm * MM_TO_INCHES,
     )
+
+
+def _monthly_e2(e2, index):
+    """Stage-2 rate [mm/d, number or Series] -> mm per month on ``index`` (month starts)."""
+    import pandas as pd
+    if e2 is None:
+        return None
+    if isinstance(e2, pd.Series):
+        months = index.to_period("M")
+        e2 = e2.groupby(e2.index.to_period("M")).mean().reindex(months)
+        e2 = e2.fillna(e2.groupby(months.month).transform("mean")).to_numpy()
+    return np.asarray(e2, dtype=np.float64) * index.days_in_month.to_numpy()
 
 
 def compute_scpdsi(prcp, pet, awc_mm=100, freq='MS',
                    calibration_start_year=None,
-                   calibration_end_year=None):
+                   calibration_end_year=None,
+                   evaporation="palmer", e2=None, u_mm=9.0):
     """
     Compute scPDSI from precipitation and PET pandas Series or DataFrame.
 
@@ -883,6 +938,11 @@ def compute_scpdsi(prcp, pet, awc_mm=100, freq='MS',
     :param freq: Resampling frequency. Default 'MS'.
     :param calibration_start_year: Start of calibration. Default: auto.
     :param calibration_end_year: End of calibration. Default: auto.
+    :param evaporation: 'palmer' (default) or 'two_stage' surface-layer
+        evaporation, see :func:`palmer_water_balance`.
+    :param e2: stage-2 evaporation rate [mm/d] for 'two_stage': a number or a
+        daily/monthly Series, e.g. ``etkit.partition.shokri_or(tmean, rh)``.
+    :param u_mm: stage-1 capacity [mm]. Default 9 (Ritchie 1972).
     :return: pandas DataFrame.
         Single method: columns scpdsi, pdsi, phdi, pmdi, zindex
         Ensemble: columns scpdsi_<method>, pdsi_<method>, ... for each,
@@ -896,7 +956,8 @@ def compute_scpdsi(prcp, pet, awc_mm=100, freq='MS',
     if isinstance(pet, pd.DataFrame):
         return _compute_scpdsi_ensemble(prcp, pet, awc_mm, freq,
                                         calibration_start_year,
-                                        calibration_end_year)
+                                        calibration_end_year,
+                                        evaporation, e2, u_mm)
 
     # Single-method mode (backward compatible)
     pet = pd.Series(pet, dtype=float).copy()
@@ -932,7 +993,8 @@ def compute_scpdsi(prcp, pet, awc_mm=100, freq='MS',
 
     sc, pdsi_v, phdi, pmdi, zindex = scpdsi_from_mm(
         prcp_m.values, pet_m.values, awc_mm,
-        data_start_year, calibration_start_year, calibration_end_year
+        data_start_year, calibration_start_year, calibration_end_year,
+        evaporation, _monthly_e2(e2, prcp_m.index), u_mm
     )
 
     return pd.DataFrame({
@@ -942,7 +1004,8 @@ def compute_scpdsi(prcp, pet, awc_mm=100, freq='MS',
 
 
 def _compute_scpdsi_ensemble(prcp, pet_df, awc_mm, freq,
-                             calibration_start_year, calibration_end_year):
+                             calibration_start_year, calibration_end_year,
+                             evaporation="palmer", e2=None, u_mm=9.0):
     """Compute scPDSI for each ET column in pet_df and return ensemble."""
     import pandas as pd
 
@@ -950,7 +1013,8 @@ def _compute_scpdsi_ensemble(prcp, pet_df, awc_mm, freq,
     for col in pet_df.columns:
         result = compute_scpdsi(prcp, pet_df[col], awc_mm=awc_mm, freq=freq,
                                 calibration_start_year=calibration_start_year,
-                                calibration_end_year=calibration_end_year)
+                                calibration_end_year=calibration_end_year,
+                                evaporation=evaporation, e2=e2, u_mm=u_mm)
         # Extract short suffix from column name
         suffix = col.replace('ETo_', '').replace('ETo', '')
         if not suffix:
@@ -1584,7 +1648,7 @@ def _compute_spei_ensemble(prcp, pet_df, scale, distribution,
     return combined
 
 
-def palmer_water_balance(prcp, pet, awc_mm=100):
+def palmer_water_balance(prcp, pet, awc_mm=100, evaporation="palmer", e2=None, u_mm=9.0):
     """The monthly two-layer water balance inside PDSI/scPDSI, in mm.
 
     Palmer (1965) as in :func:`compute_scpdsi`: a surface layer of 1 inch
@@ -1597,6 +1661,12 @@ def palmer_water_balance(prcp, pet, awc_mm=100):
     recharge, runoff, loss, and storage (soil water at the start of the month,
     0 … awc_mm). Palmer's AET can be compared with any ETkit AET method, and
     the storage with observed soil moisture.
+
+    ``evaporation="two_stage"`` limits the surface layer after its top
+    ``u_mm`` [mm] (stage 1, default 9 mm, Ritchie 1972) to the stage-2 rate
+    ``e2`` [mm/d, number or daily/monthly Series], e.g.
+    ``etkit.partition.shokri_or(tmean, rh)`` (Shokri & Or 2011). The lower
+    layer is unchanged. Monthly integration: see ``_water_balance``.
     """
     import pandas as pd
     p, e = pd.Series(prcp, dtype=float), pd.Series(pet, dtype=float)
@@ -1605,7 +1675,9 @@ def palmer_water_balance(prcp, pet, awc_mm=100):
         p, e = p.resample("MS").sum(min_count=1), e.resample("MS").sum(min_count=1)
     p, e = p.fillna(0.0), e.fillna(e.groupby(e.index.month).transform("mean"))
     et_, pr, r, ro, pro, loss, pl = _water_balance(awc_mm * MM_TO_INCHES, e.to_numpy() * MM_TO_INCHES,
-                                                   p.to_numpy() * MM_TO_INCHES)
+                                                   p.to_numpy() * MM_TO_INCHES, evaporation,
+                                                   None if e2 is None else _monthly_e2(e2, p.index) * MM_TO_INCHES,
+                                                   u_mm * MM_TO_INCHES)
     mm = 1 / MM_TO_INCHES
     return pd.DataFrame({"precip": p, "pet": e, "aet": et_ * mm, "recharge": r * mm, "runoff": ro * mm,
                          "loss": loss * mm, "storage": pro * mm}, index=p.index)
