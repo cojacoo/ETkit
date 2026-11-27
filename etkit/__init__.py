@@ -48,8 +48,8 @@ from .rad_utils import (
     calc_rso,
 )
 from . import aet, forcing
-from .aet import szilagyi, szilagyi_jozsa
+from .aet import brutsaert_stricker, granger_gray, szilagyi, szilagyi_jozsa
 from . import registry
-from .estimators import PET, AET
+from .estimators import PET, AET, Pipeline
 from .version import __version__
 from .utils import show_versions

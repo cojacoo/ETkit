@@ -198,3 +198,107 @@ isenthalps; relaxing that assumption gives the nonlinear CR. Points relevant to 
     blocked permutation for them.
 - **Not done:** `Pipeline` (PET → bucket AET) waits for phase 3. `inspection.elasticity`
   is phase 6.
+
+## Phase 3: actual ET (2026-11-27)
+
+### Bucket stress functions (`etkit.aet.bucket`)
+
+- **Source:** `evap_1` … `evap_23` follow the MARRMoT numbering [knoben_modular_2019,
+  trotter_marrmot_2022]. The equations were read from the MARRMoT flux files (GitHub,
+  wknoben/MARRMoT).
+  - **Licence:** MARRMoT is GPL-3 and ETkit is MIT. The functions were written fresh from
+    the equations, with no MARRMoT code or comments copied. MARRMoT is cited in the module
+    docstring.
+- **Uniform signature** `(S, Smax, Ep, dt, p1, …)`. Multi-store fluxes (8, 9, 14, 15, 16)
+  take S1/S2 explicitly. The logistic switch is MARRMoT's `smoothThreshold_storage_logistic`
+  (r = 0.01, e = 5).
+- **Inconsistencies found in the MARRMoT documentation:**
+  - `evap_5` documents p1 as the bare-soil fraction, but the equation scales by (1 − p1).
+    Implemented as the equation; the docstring says so.
+  - `evap_22` documents p2 as the "lower" threshold, but ET only increases with S if
+    p1 < p2. Defaults are p1 = 20 mm and p2 = 100 mm.
+  - `evap_12`'s file header says `evap_11`. This is cosmetic.
+- **`bucket()`:** single-store daily balance, with the order P in → overflow
+  Q = max(S − Smax, 0) → E = flux(S) out.
+  - **ETkit decision:** explicit operator splitting. MARRMoT instead solves the store ODEs
+    implicitly, so results differ for fluxes that empty the store within a step.
+  - The balance closes exactly (test). S0 defaults to Smax; spin up as needed.
+- **Models:** the 15 single-store fluxes where S is storage content (1–7, 10, 11, 13,
+  19–23) are registered as AET methods `evap_N`, with free parameters smax, p1, p2.
+  - 12, 17 and 18 use deficit or signed stores, and 8, 9 and 14–16 need two stores. They
+    are flux functions only, for use in multi-store models later.
+  - Burns et al. (2026) also tested 15 MARRMoT AET functions, but I have not checked that
+    it is the same 15. **TODO:** fill `taxonomy_burns2026` from their table.
+- **Parameter bounds** (registry `bounds`, ETkit choice; MARRMoT gives ranges per model,
+  not per flux):
+  - fractions in [0, 1]
+  - rates in [0, 20] mm d-1
+  - thresholds in mm in [0, 1000]
+  - exponent p2 of `evap_19` in [0.01, 10]
+  - Smax in [10, 1000] mm
+- **Test:** `fit` recovers Smax = 180 mm and p2 = 1.7 of `evap_19` from synthetic output.
+
+### Stress factors (`etkit.aet.stress`)
+
+- `fao56_ks`: FAO-56 eq. 84 [allen_crop_1998].
+  - It is identical to `evap_3` with S = TAW − Dr and p1 = 1 − p (test).
+- `feddes`: α(h) after [feddes_simulation_1978]. h3 is interpolated between h3h (Tp ≥ 5 mm
+  d-1) and h3l (Tp ≤ 1 mm d-1), as in SWAP.
+  - Defaults: h1 = −10, h2 = −25, h3h = −200, h3l = −800, h4 = −8000 cm, i.e. SWAP's grass
+    values from memory. **TODO:** verify against the SWAP manual or Feddes et al. (1978).
+
+### Budyko curves (`etkit.aet.budyko`)
+
+- `budyko` [budyko_climate_1974]
+- `fu`, ω = 2.6 [fu_calculation_1981, zhang_rational_2004]
+- `choudhury_yang`, n = 1.8 [choudhury_evaluation_1999, yang_new_2008]
+- `turc_pike`, ν = 2 [turc_bilan_1954, pike_estimation_1964]
+- `zhang`, w = 1 [zhang_response_2001]
+
+Notes:
+- **Turc-Pike and Choudhury-Yang are the same equation** (E/P = φ/(1 + φ^n)^(1/n)); only the
+  default exponent differs. `turc_pike` calls `choudhury_yang`.
+  - Yang et al. (2008): n ≈ ω − 0.72 relative to Fu.
+- All curves have the energy and water limits (test) and match hand values at φ = 1.
+
+### Complementary relationship: AA and Granger-Gray
+
+- `brutsaert_stricker` [brutsaert_advection-aridity_1979]: ET = 2 E_w − E_p, with E_w = PT
+  (α = 1.26) at T_a and E_p = Penman (1948).
+  - It matches `2 · et.priestley_taylor − et.penman` to 1e-6 (test). This also cross-checks
+    `_cr_terms` against pyet's own Penman and PT.
+- `granger_gray` [granger_evaporation_1989]: generalised Penman with relative evaporation
+  G = 1/(0.793 + 0.20 e^{4.902 D}) + 0.006 D and relative drying power D = E_a/(E_a + Q_n).
+  - Constants are the 1989 fit, from memory; **TODO:** verify against the paper. Granger &
+    Pomeroy (1997) revised G; not implemented.
+- **Not done:** Morton CRAE/WREVAP. It is iterative with many empirical constants and
+  needs the original report (Morton 1983); moved to phase 5 together with CRWE/WEE.
+
+### Chemnitz check (DWD, 1991–2026, mm a-1)
+
+Inputs: P = 730, FAO-56 ETo = 735, φ = 1.01.
+
+| Method | ET (mm a-1) |
+|:--|--:|
+| `szilagyi`, monthly / daily forcing | 415 / 386 |
+| `brutsaert_stricker`, monthly / daily | 477 / 452 |
+| `granger_gray`, monthly / daily | 489 / 459 |
+| `szilagyi_jozsa`, monthly / daily | 517 / 488 |
+| Budyko: `budyko` | 508 |
+| Budyko: `fu` (ω = 2.6) | 509 |
+| Budyko: `choudhury_yang` (n = 1.8) | 498 |
+| Budyko: `zhang` (w = 1) | 488 |
+| bucket, default parameters, PET = ETo: `evap_3` | 590 |
+| bucket: `evap_11` | 571 |
+| bucket: `evap_7` / `evap_19` | 530 |
+
+- The Budyko curves and the CR methods (monthly) agree within about 100 mm a-1.
+- The uncalibrated buckets are higher; they need Smax and p fitted to discharge or flux data.
+- `szilagyi` monthly is now 415 (424 in the earlier note): the new run requires 12 valid
+  months per year.
+- `evap_7` = `evap_19` at p1 = p2 = 1 by construction.
+
+### References
+
+- DOIs and pages of the new BibTeX entries are from memory. **TODO:** verify before the docs
+  build.

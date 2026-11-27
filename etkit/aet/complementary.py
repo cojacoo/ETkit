@@ -7,7 +7,7 @@ Two CR formulations by Szilagyi and co-workers, sharing the same terms:
   :cite:p:`szilagyi_calibration-free_2017,szilagyi_thermodynamic_2021`.
 """
 
-from numpy import clip, full_like, log, sqrt, where
+from numpy import clip, exp, full_like, log, sqrt, where
 
 from ..combination import _lambda_gamma_dlt_ea_es
 from ..meteo_utils import calc_e0, calc_vpc, extraterrestrial_r
@@ -65,7 +65,7 @@ def _cr_terms(tmean, wind, rs, rn, g, tmax, tmin, rhmax, rhmin, rh, pressure,
     ep = ep.where(valid)
     beta_gamma = (qn / ep - 1) / gamma  # Bowen ratio of the wet patch / gamma
     tws = _tws_bisect(tmean.values, beta_gamma.values, ea.values)
-    return dict(ep=ep, qn=qn, tws=tws, gamma=gamma, ea=ea, fu=fu)
+    return dict(ep=ep, qn=qn, tws=tws, gamma=gamma, ea=ea, es=es, dlt=dlt, fu=fu)
 
 
 def _priestley_taylor_at(t, qn, gamma, alpha):
@@ -243,3 +243,92 @@ def szilagyi(
     y = 2 * x**2 - x**3 if nonlinear else x
     et = clip_zeros(y * ep, clip_zero)
     return pet_out(tmean, et, "Szilagyi")
+
+
+def brutsaert_stricker(
+    tmean,
+    wind,
+    rs=None,
+    rn=None,
+    g=0,
+    tmax=None,
+    tmin=None,
+    rhmax=None,
+    rhmin=None,
+    rh=None,
+    pressure=None,
+    elevation=None,
+    lat=None,
+    ea=None,
+    alpha=1.26,
+    aw=2.626,
+    bw=1.381,
+    albedo=0.23,
+    clip_zero=True,
+):
+    """Advection-aridity (AA) actual ET after :cite:t:`brutsaert_advection-aridity_1979`.
+
+    Parameters as in :func:`szilagyi_jozsa`; alpha is the Priestley-Taylor
+    coefficient (1.26).
+
+    Notes
+    -----
+    Symmetric linear CR with E_w evaluated at air temperature:
+
+    .. math:: ET = 2 E_w - E_p = (2\\alpha - 1) \\frac{\\Delta}{\\Delta + \\gamma}
+        \\frac{R_n - G}{\\lambda} - \\frac{\\gamma}{\\Delta + \\gamma} f(u) (e_s - e_a)
+
+    E_p is Penman (1948). Using Δ(T_a) instead of Δ(T_ws) is the difference to
+    :func:`szilagyi_jozsa` :cite:p:`szilagyi_new_2008`. Days with
+    Rn <= 0.1 MJ m-2 d-1 or E_p <= 0 return NaN.
+    """
+    t = _cr_terms(tmean, wind, rs, rn, g, tmax, tmin, rhmax, rhmin, rh,
+                  pressure, elevation, lat, ea, aw, bw, albedo)
+    ew = _priestley_taylor_at(tmean, t["qn"], t["gamma"], alpha)
+    et = clip_zeros(2 * ew - t["ep"], clip_zero)
+    return pet_out(tmean, et, "Brutsaert-Stricker")
+
+
+def granger_gray(
+    tmean,
+    wind,
+    rs=None,
+    rn=None,
+    g=0,
+    tmax=None,
+    tmin=None,
+    rhmax=None,
+    rhmin=None,
+    rh=None,
+    pressure=None,
+    elevation=None,
+    lat=None,
+    ea=None,
+    aw=2.626,
+    bw=1.381,
+    albedo=0.23,
+    clip_zero=True,
+):
+    """Actual ET from the generalised Penman equation of :cite:t:`granger_evaporation_1989`.
+
+    Parameters as in :func:`szilagyi_jozsa`.
+
+    Notes
+    -----
+    .. math:: ET = \\frac{\\Delta G Q_n + \\gamma G E_a}{\\Delta G + \\gamma}, \\quad
+        G = \\frac{1}{0.793 + 0.20 e^{4.902 D}} + 0.006 D, \\quad
+        D = \\frac{E_a}{E_a + Q_n}
+
+    with the drying power E_a = f(u)(e_s - e_a) (Penman 1948 wind function),
+    Q_n = (R_n - G)/λ and the relative drying power D. The relative
+    evaporation G is the 1989 empirical fit; Granger & Pomeroy (1997) later
+    revised it. Days with Rn <= 0.1 MJ m-2 d-1 return NaN.
+    """
+    t = _cr_terms(tmean, wind, rs, rn, g, tmax, tmin, rhmax, rhmin, rh,
+                  pressure, elevation, lat, ea, aw, bw, albedo)
+    qn = t["qn"].where(t["ep"].notna())
+    dry = t["fu"] * (t["es"] - t["ea"])
+    d = dry / (dry + qn)
+    gg = 1 / (0.793 + 0.20 * exp(4.902 * d)) + 0.006 * d
+    et = (t["dlt"] * gg * qn + t["gamma"] * gg * dry) / (t["dlt"] * gg + t["gamma"])
+    return pet_out(tmean, clip_zeros(et, clip_zero), "Granger-Gray")

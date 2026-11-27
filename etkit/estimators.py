@@ -55,11 +55,11 @@ class Estimator(_Base):
         out = call(self.record.func, X, **kw)
         return out.to_numpy() if isinstance(out, pd.Series) else np.asarray(out)
 
-    def fit(self, X, y, bounds=4.0):
+    def fit(self, X, y, bounds=None, factor=4.0):
         """Calibrate free parameters not fixed in the constructor.
 
-        ``bounds``: either a factor f (each parameter p0 is searched in
-        [p0/f, p0·f]) or a dict {name: (low, high)}.
+        Search ranges, in order: ``bounds={name: (low, high)}``, the registry
+        record's bounds, else [p0/factor, p0·factor] around the default p0.
         """
         free = [p for p in self.record.params if p not in self.params]
         self.params_ = {}
@@ -68,10 +68,11 @@ class Estimator(_Base):
         from scipy.optimize import least_squares
 
         p0 = np.array([self.record.defaults[p] for p in free], float)
-        if isinstance(bounds, dict):
-            lo, hi = np.array([bounds[p] for p in free], float).T
-        else:  # ponytail: multiplicative box around the default; pass a dict for physical bounds
-            lo, hi = np.sort([p0 / bounds, p0 * bounds], axis=0)
+        known = {**(self.record.bounds or {}), **(bounds or {})}
+        # ponytail: multiplicative box when nothing is known; physical bounds go in the registry
+        box = np.sort([p0 / factor, p0 * factor], axis=0).T
+        lo, hi = np.array([known.get(p, b) for p, b in zip(free, box)], float).T
+        p0 = np.clip(p0, lo, hi)
         y = np.asarray(y, float)
 
         def resid(p):
@@ -96,3 +97,49 @@ class PET(Estimator):
 
 class AET(Estimator):
     kind = "AET"
+
+
+class Pipeline(Estimator):
+    """PET step followed by an AET step: the PET output becomes column ``pet``.
+
+    >>> pipe = et.Pipeline(et.PET("pm_fao56"), et.AET("evap_19", smax=150))
+    >>> pipe.fit(X, y_aet)   # calibrates the AET step; the PET step is used as given
+
+    Parameters are addressed as ``pet__name`` / ``aet__name`` (scikit-learn
+    convention), e.g. in ``GridSearchCV``.
+    """
+
+    def __init__(self, pet, aet):
+        self.pet, self.aet = pet, aet
+
+    def get_params(self, deep=True):
+        out = {"pet": self.pet, "aet": self.aet}
+        if deep:
+            for k in ("pet", "aet"):
+                out.update({f"{k}__{n}": v for n, v in getattr(self, k).get_params().items()})
+        return out
+
+    def set_params(self, **params):
+        for k in ("pet", "aet"):
+            if k in params:
+                setattr(self, k, params.pop(k))
+        for name, v in params.items():
+            step, n = name.split("__", 1)
+            getattr(self, step).set_params(**{n: v})
+        return self
+
+    @property
+    def record(self):
+        return self.aet.record
+
+    def _with_pet(self, X):
+        X2 = X.copy()
+        X2["pet"] = self.pet.predict(X)
+        return X2
+
+    def predict(self, X):
+        return self.aet.predict(self._with_pet(X))
+
+    def fit(self, X, y, **kw):
+        self.aet.fit(self._with_pet(X), y, **kw)
+        return self

@@ -59,6 +59,11 @@ $^a$ $T_{max}$ and $T_{min}$ can also be provided. $^b$ $RH_{max}$ and $RH_{min}
 | Thornthwaite | `thornthwaite` | PET (monthly, spread to daily) | T, Lat. | Thornthwaite (1948); Willmott et al. (1985) for T ≥ 26.5 °C |
 | Szilagyi (nonlinear CR) | `szilagyi` | ETact, calibration-free complementary relationship; monthly | T, RH, R, u2, Lat., El. | Szilagyi et al. (2017); Szilagyi (2021) |
 | Szilagyi-Jozsa | `szilagyi_jozsa` | ETact, symmetric linear CR | T, RH, R, u2 (optional), Lat., El. | Szilagyi & Jozsa (2008) |
+| Brutsaert-Stricker (AA) | `brutsaert_stricker` | ETact, advection-aridity CR | T, RH, R, u2, Lat., El. | Brutsaert & Stricker (1979) |
+| Granger-Gray | `granger_gray` | ETact, generalised Penman | T, RH, R, u2, Lat., El. | Granger & Gray (1989) |
+| Bucket models | `aet.bucket.evap_1` … `evap_23`, `et.AET("evap_19")` | ETact, MARRMoT stress functions with a single-store water balance | P, PET | Knoben et al. (2019); Burns et al. (2026) |
+| Budyko curves | `aet.budyko.budyko`, `aet.fu`, `aet.choudhury_yang`, `aet.turc_pike`, `aet.zhang` | long-term ETact | P, PET | Budyko (1974); Fu (1981); Choudhury (1999); Zhang et al. (2001) |
+| Stress factors | `aet.fao56_ks`, `aet.feddes` | ET reduction 0…1 | depletion / pressure head | Allen et al. (1998); Feddes et al. (1978) |
 | scPDSI | `indices.compute_scpdsi` | drought index | P, PET | Wells et al. (2004) |
 | SPI | `indices.compute_spi` | drought index | P | McKee et al. (1993) |
 | SPEI | `indices.compute_spei` | drought index | P, PET | Vicente-Serrano et al. (2010) |
@@ -99,6 +104,14 @@ et.registry.genealogy()                                 # (parent, child) edges
 m = et.PET("priestley_taylor").fit(df, et_obs)          # calibrates alpha by least squares
 m.params_, m.score(df, et_obs)                          # fitted parameters, R²
 et.PET("priestley_taylor", alpha=1.26).predict(df)      # parameters passed in stay fixed
+```
+
+PET and AET chain with `et.Pipeline`; the PET output becomes the `pet` column:
+
+```python
+pipe = et.Pipeline(et.PET("pm_fao56"), et.AET("evap_19"))
+pipe.fit(df, et_obs)            # calibrates smax, p1, p2 of the bucket
+pipe.aet.params_
 ```
 
 The estimators follow the scikit-learn API (`pip install -e .[ml]`): `clone`,

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from . import aet, combination, radiation, temperature
+from .aet import bucket
 from .forcing.standard import ATTRS, COLUMNS
 
 # Signature arguments that are meteorological or site drivers, not parameters.
@@ -36,6 +37,7 @@ class Method:
     reference: tuple  # bibtex keys of the original method
     parents: tuple = ()
     params: tuple = ()  # free (calibratable) parameter names
+    bounds: dict = None  # {param: (low, high)}; default box in Estimator.fit otherwise
     any_of: tuple = ()  # driver groups of which at least one is needed
     timestep: str = "daily"
     surface: str = None
@@ -128,6 +130,39 @@ _ = [
            ("szilagyi_calibration-free_2017", "szilagyi_thermodynamic_2021"),
            ("szilagyi_jozsa",), params=("alpha",), any_of=(("rn", "rs"),),
            timestep="monthly (recommended)"),
+    Method("brutsaert_stricker", aet.brutsaert_stricker, "AET", "complementary", 1979,
+           ("brutsaert_advection-aridity_1979",), ("penman", "priestley_taylor"),
+           params=("alpha",), any_of=(("rn", "rs"),), timestep="monthly (recommended)"),
+    Method("granger_gray", aet.granger_gray, "AET", "complementary", 1989,
+           ("granger_evaporation_1989",), ("penman",), any_of=(("rn", "rs"),)),
+    # --- Budyko curves (long-term water balance) ---
+    Method("budyko", aet.budyko.budyko, "AET", "budyko", 1974,
+           ("budyko_climate_1974",), timestep="long-term"),
+    Method("fu", aet.fu, "AET", "budyko", 1981, ("fu_calculation_1981", "zhang_rational_2004"), ("budyko",),
+           params=("omega",), bounds={"omega": (1.0, 10.0)}, timestep="long-term"),
+    Method("choudhury_yang", aet.choudhury_yang, "AET", "budyko", 1999,
+           ("choudhury_evaluation_1999", "yang_new_2008"), ("budyko",), params=("n",),
+           bounds={"n": (0.3, 10.0)}, timestep="long-term"),
+    Method("turc_pike", aet.turc_pike, "AET", "budyko", 1964, ("turc_bilan_1954", "pike_estimation_1964"), ("budyko",),
+           params=("nu",), bounds={"nu": (0.3, 10.0)}, timestep="long-term"),
+    Method("zhang", aet.zhang, "AET", "budyko", 2001, ("zhang_response_2001",), ("budyko",),
+           params=("w",), bounds={"w": (0.0, 5.0)}, timestep="long-term"),
+] + [
+    # --- single-store bucket models with MARRMoT stress functions ---
+    Method(name, f, "AET", "bucket", 2019, ("knoben_modular_2019",),
+           params=("smax",) + tuple(b), bounds={"smax": (10.0, 1000.0), **b})
+    for name, f, b in (
+        (n, bucket.MODELS[n], b) for n, b in {
+            "evap_1": {}, "evap_2": {"p1": (0.0, 20.0)}, "evap_3": {"p1": (0.05, 1.0)},
+            "evap_4": {"p1": (0.0, 1.0), "p2": (0.0, 0.95)}, "evap_5": {"p1": (0.0, 1.0)},
+            "evap_6": {"p1": (0.0, 1.0), "p2": (0.05, 1.0)}, "evap_7": {}, "evap_10": {"p1": (0.0, 1.0)},
+            "evap_11": {}, "evap_13": {"p1": (0.0, 1.0), "p2": (0.0, 5.0)},
+            "evap_19": {"p1": (0.0, 1.0), "p2": (0.01, 10.0)},
+            "evap_20": {"p1": (0.0, 20.0), "p2": (0.05, 1.0)},
+            "evap_21": {"p1": (1.0, 1000.0), "p2": (0.0, 1.0)},
+            "evap_22": {"p1": (0.0, 500.0), "p2": (1.0, 1000.0)},
+            "evap_23": {"p1": (0.0, 1.0), "p2": (0.05, 1.0)},
+        }.items())
 ]
 METHODS = {m.name: m for m in _}
 del _, _C

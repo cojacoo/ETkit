@@ -22,6 +22,7 @@ COLUMNS = {
     "n": "sunshine duration [h]",
     "pressure": "air pressure [kPa]",
     "precip": "precipitation [mm d-1]",
+    "pet": "potential ET [mm d-1] (input to AET methods)",
 }
 
 ATTRS = {
