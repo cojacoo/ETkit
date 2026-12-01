@@ -7,7 +7,8 @@
   moisture are replaced by measured soil water content.
 
 Both follow the JPL reference code (github.com/JPL-Evapotranspiration-Algorithms,
-PT-JPL and PT-JPL-SM, checked 2026-11-27). Differences to that code are noted
+PT-JPL and PT-JPL-SM, Apache-2.0, checked 2026-11-27): the equations and constants
+(e.g. PT-JPL-SM's fc_scale = 0.7, RH_SM, p) were re-implemented, no code was copied. Differences to that code are noted
 where they occur. The JPL code is instantaneous and driven by NDVI; here the
 model runs on daily means and takes fAPAR directly (e.g. from PPFD sensors),
 so NDVI conversions are optional.

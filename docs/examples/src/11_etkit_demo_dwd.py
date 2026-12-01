@@ -460,26 +460,17 @@ fig.show()
 #
 # 0 means the driver's variability at this scale does not matter, 1 that it explains all of it
 # (values > 1 occur when removing a driver creates new, compensating variability). Dependent
-# inputs are kept consistent: tmax and tmin move with tmean, RH follows from ea and T, sunshine
-# follows radiation. All models of the earlier sections take part: PET methods, buckets
+# inputs are kept consistent by `scale_importance` itself (`et.inspection.consistent`): tmax and
+# tmin move with tmean, RH follows from ea and T, sunshine follows radiation. All models of the earlier sections take part: PET methods, buckets
 # (driven by `BUCKET_PET`) and the monthly CR methods (no day-to-day level).
 
 # %%
 base_d, base_m = Xi, Xi.resample("MS").mean()
 base_m.attrs = site
 
-def consistent(Xa, base):
-    """Keep dependent inputs consistent after one driver was changed."""
-    Xa = Xa.copy()
-    dt = Xa.tmean - base.tmean
-    Xa["tmax"], Xa["tmin"] = base.tmax + dt, base.tmin + dt
-    Xa["rh"] = (100 * Xa.ea / et.calc_e0(Xa.tmean)).clip(1, 100)
-    Xa["n"] = (base.n * Xa.rs / base.rs).where(base.rs > 0, base.n)
-    Xa.attrs = base.attrs
-    return Xa
-
 def on(base, est):
-    return lambda Xa: est.predict(consistent(Xa, base))
+    """The model as a function of the forcing (scale_importance keeps tmax/tmin, rh and n consistent)."""
+    return lambda Xa: est.predict(Xa)
 
 all_models = {**{(m, "PET"): on(base_d, et.PET(m)) for m in pet_names},
               **{(m, "AET bucket"): on(base_d, et.Pipeline(et.PET(BUCKET_PET), et.AET(m))) for m in BUCKET_METHODS},
@@ -586,7 +577,7 @@ MET = DATA / "ICOSETC_DE-Tha_METEOSENS_INTERIM_L2.zip"
 HAVE_ICOS = FLX.exists() and MET.exists()
 if HAVE_ICOS:
     tha = et.forcing.icos.etc_l2(FLX, MET, 50.962597, 13.565333, 388.0, wind_height=42.0).loc["2021":"2026-08"]
-    tha["wind"] = et.forcing.wind_2m(tha.wind, 42.0)          # crude over forest, see text
+    # the reader converts the 42 m sonic wind to 2 m (FAO grass profile: only a convention over forest)
     N = et.daylight_hours(tha.index, tha.attrs["lat"])
     ra = et.extraterrestrial_r(tha.index, tha.attrs["lat"])
     tha["n"] = (N * ((tha.rs / ra - 0.25) / 0.5).clip(0, 1)).to_numpy()   # sunshine from SW_IN (for Morton)
@@ -637,9 +628,14 @@ if HAVE_ICOS:
 # | DE-Tha (Tharandt) | spruce forest, 28 m, tower 42 m | ETC L2 interim (above) |
 # | DE-RuS (Selhausen, near Jülich) | crop rotation | FLUXNET HH product: gap-filled, LE_CORR (energy balance closed) |
 #
-# Data citations (CC BY 4.0): ICOS RI et al. (2026), ETC L2 interim, https://doi.org/10.18160/JX1S-VXZQ;
-# DE-RuS FLUXNET HH v1.3 and METEOSENS interim files from the ICOS Carbon Portal
-# (https://hdl.handle.net/11676/Lq3pJflCf5HZs-gm-b-W03q9).
+# **Data citations** (ICOS CC BY 4.0 licence; cite when you use the data):
+# - Bernhofer, C., Eichelmann, U., Gruenwald, T., Hehn, M., Mauder, M., Moderow, U., Prasse, H. (2026).
+#   ETC L2 Fluxes / ETC L2 Meteosens from Tharandt, 2019-12-31–2026-08-31, ICOS RI,
+#   https://hdl.handle.net/11676/F22igefE9VGd6NvMWEEUpbUS and https://hdl.handle.net/11676/T6BDB6vk1ebUqqW-LmokEqgD
+#   (ETC L2 INTERIM release 2026-2, https://doi.org/10.18160/JX1S-VXZQ)
+# - Schmidt, M., Bagheri, S., Becker, N., Dolfus, D., Esser, O., Graf, A., Haustein, A., Kettler, M., Kummer, S.,
+#   Mattes, J. (2026). ETC L2 Fluxnet (half-hourly) from Selhausen Juelich, 2018-12-31–2026-08-31, ICOS RI,
+#   https://hdl.handle.net/11676/Lq3pJflCf5HZs-gm-b-W03q9
 
 # %%
 RUS = DATA / "ICOSETC_DE-RuS_FLUXNET_FLUXMET_HH_2019-2026_v1.3_r1.zip"
@@ -650,7 +646,7 @@ if HAVE_ICOS:
     hh["et"] = hh.et_obs * tha.ebc_ratio.reindex(hh.index, method="ffill")   # daily closure ratio, Bowen ratio kept
     towers["DE-Tha (spruce)"] = hh
 if RUS.exists():
-    hh = et.forcing.icos.fluxnet_hh(RUS, 50.86591, 6.44714, 103.0).loc["2019":"2026-08"]
+    hh = et.forcing.icos.fluxnet_hh(RUS, 50.865906, 6.4471445, 106.0).loc["2019":"2026-08"]
     hh["et"] = hh.et_obs_ebc
     towers["DE-RuS (crop)"] = hh
 for name, hh in towers.items():
@@ -694,7 +690,7 @@ for name, hh in towers.items():
             b = pd.concat([sim, hh.et], axis=1).dropna()
             b = b if w == "30min" else b.resample(w).mean().dropna()
             skill.append(dict(site=name, model=m, window=w, r=b.corr().iloc[0, 1],
-                              KGE=et.inspection.kge(b.iloc[:, 1], b.iloc[:, 0])))
+                              KGE=et.inspection.kge(b.iloc[:, 0], b.iloc[:, 1])))
 skill = pd.DataFrame(skill)
 fig = px.line(skill, x="window", y="r", color="model", line_dash="site", markers=True,
               category_orders={"window": WINDOWS}, title="Correlation with measured ET vs averaging window")

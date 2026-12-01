@@ -21,40 +21,37 @@ rank driver importance and method validity against observations.
 
 Course files stay untouched. Later the course installs the package and `dwd.py` shrinks to a shim.
 
-## Layout
+## Layout (as built)
 ```
-src/etkit/
-  pet/          forked pyet combination/radiation/temperature (+ new PET)
-  aet/          bucket.py (MARRMoT evap_N), budyko.py, complementary.py, stress.py
-  partition/    E, T, Ei: dual-Kc, Shuttleworth-Wallace, Ritchie/Black/Belmans, Gash/Rutter
-  indices/      spi, spei, scpdsi          (scipy optional extra)
-  forcing/      standard.py (names+units), dwd.py, meteostat.py   (requests/meteostat extras)
-  utils/        pyet meteo_utils, rad_utils
-  registry.py   method metadata + query
-  estimators.py scikit-style wrappers
-  inspection.py elasticity, sobol, permutation importance
-tests/  docs/
+etkit/
+  combination.py radiation.py temperature.py   pyet PET methods (forked, flat as in pyet)
+  meteo_utils.py rad_utils.py utils.py        pyet helpers
+  pet_extra.py   PET added in ETkit (Turc-Wendling, haude_daily, Penman open water, McNaughton-Black)
+  aet/           bucket (MARRMoT evap_N), budyko, complementary, morton, stress,
+                 jpl (PT-JPL, PT-JPL-SM), mod16 (PM-JPL), optimality (Tan 2023, P model), thermal (STIC, TSEB-PT)
+  partition/     canopy (dual Kc, Shuttleworth-Wallace), surface (Ritchie, Black, Boesten, Kuzmin, Shokri-Or), interception (Gash, Rutter)
+  indices/       drought (SPI, SPEI, scPDSI, Palmer water balance incl. two-stage), simple (RDI, EDDI, ESI, aridity)
+  forcing/       standard (schema, call), dwd, icos (ETC L2 daily/half-hourly, FLUXNET DD/HH), meteostat
+  downscale.py   daily -> sub-daily disaggregation
+  registry.py    method records, catalogue(), info()
+  estimators.py  PET, AET, Pipeline (fit/predict)
+  inspection.py  metrics, evaluate, elasticity, permutation and time-scale importance, interactions
+app/  docs/  tests/
 ```
 Keep the forked module paths close to pyet so upstream fixes can still be merged (`git remote add upstream`).
 
-## API
-Two layers. Functional (pyet style, unchanged) plus a thin estimator layer on top.
+## API (as built)
 ```python
 import etkit as et
-f = et.forcing.dwd("Freiberg", start="2000-01-01")    # DataFrame/Dataset, standard names + units
-et.pet.pm_fao56(**f)                                   # functional, as in pyet
-
-m = et.PET("priestley_taylor", alpha=1.26)             # BaseEstimator: get/set_params, clone
-m.fit(f, y=obs_et).predict(f)                          # fit = calibrate free params (alpha, Kc, p1, p2 …)
-pipe = et.Pipeline([et.PET("pm_fao56"), et.AET("evap_19", smax=150)])
-et.registry.query(family="radiation", needs={"tmean", "rs"})
-et.inspection.elasticity(m, f)                         # dET/dX · X/ET per driver
-sklearn.inspection.permutation_importance(m, f, obs_et)  # works because X = driver DataFrame
+df = et.forcing.dwd.daily("Chemnitz", start="2000-01-01")   # standard columns, site data in attrs
+et.catalogue(needs=set(df) | set(df.attrs)); et.info("pm_fao56")
+eto = et.forcing.call(et.pm_fao56, df)                     # functional, as in pyet
+m = et.PET("priestley_taylor").fit(df, obs_et)             # calibrate free parameters
+pipe = et.Pipeline(et.PET("pm_fao56"), et.AET("lascam", smax=150))
+et.inspection.scale_importance(pipe.predict, df, ["tmean", "rs", "ea", "wind", "precip"], interactions=True)
+et.inspection.observed_importance(obs_et, df, ["tmean", "rs", "ea", "wind", "precip"])
+et.downscale.to_subdaily(eto, lat_deg, lon, "1h")
 ```
-Subclass `sklearn.base.BaseEstimator`. That gives `clone`, `GridSearchCV` and
-`permutation_importance` at no extra cost. Caveat: bucket models carry state
-over time, so shuffling breaks the time order. Use a blocked or seasonal
-permutation for them.
 
 ## Registry record (one per method)
 `name, func, kind (PET|E|T|Ei|AET|index), family, parents[], year, reference(doi),
@@ -76,6 +73,13 @@ Genealogy = `parents` edges. Render the graph from the registry; don't hand-draw
 5. ✅ (partly) **Missing PET.** Done: Morton CRAE/CRWE (worked example reproduced), Turc-Wendling (two variants), Penman open water, McNaughton-Black. Open (need DVWK-M 238 / DWA-M 504 or originals): Turc-Ivanov, Richter, Haude monthly factors, Ernstberger, Flint & Childs α(θ).
 6. **Inspection + validity.** (inspection tools done in phase 4; first benchmark ICOS DE-Tha in notebook 11; more sites open) Elasticity, Sobol (SALib extra), permutation importance; benchmark against FLUXNET2015/ICOS/OzFlux, plus CAMELS for the water balance. Write the results back into the registry `validity` fields.
 
-7. ✅ (partly) **Ecophysiological / optimality AET and drought-index fixes** (2026-11-27). PT-JPL, PT-JPL-SM (JPL code), optimality ET of Tan et al. (2023) with the P model; ICOS fAPAR/PPFD/CO2; notebook 13. Two-stage evaporation option in Palmer's bucket (Shokri & Or 2011). Fixes: Haude daily inputs (`haude_daily`), index truncation at December, ICOS EBC window. Open: Purdy PET unit in f_TRM, PM-JPL (MOD16), STIC/TSEB with LW-derived surface temperature, Palmer drainage below field capacity.
+7. ✅ (partly) **Ecophysiological / optimality AET and drought-index fixes** (2026-11-27). PT-JPL, PT-JPL-SM (JPL code), optimality ET of Tan et al. (2023) with the P model; ICOS fAPAR/PPFD/CO2; notebook 13. Two-stage evaporation option in Palmer's bucket (Shokri & Or 2011). Fixes: Haude daily inputs (`haude_daily`), index truncation at December, ICOS EBC window. PM-JPL (MOD16), STIC and TSEB-PT added 2026-11-27. Open: Purdy PET unit in f_TRM, Palmer drainage below field capacity.
+
+8. **Consolidation (2026-12-01).** Documentation review by two experts (provider and user view) and fixes (KGE argument order, Haude inputs, wind height, precipitation rates, latitude and time-step guards, monthly totals check, consistent ablation); all DOIs verified; downscaler; demo app; README with aims, quickstart, units, decision guide, data and licences. Open: see below.
+
+### Roadmap: what the three aims still need
+- **Collection:** German methods from DVWK-M 238 / DWA-M 504 (Turc-Ivanov, Richter, Ernstberger, Haude factors); open water and snow (lake models, sublimation beyond Kuzmin); hourly PM (ASCE hourly) as registry entries; fill `validity` from benchmarks.
+- **Feature importance for observation and model choice:** a one-call site report (`inspection.site_report`), value-of-information for sensors (skill with a measured driver vs a climatology/reanalysis substitute, and vs temporal resolution), model ranking that combines skill with right-for-the-right-reason (model vs data importance profiles), more climates (ICOS/FLUXNET sites from dry to cold), uncertainty (forcing, parameters, energy-balance closure of the reference), Sobol indices.
+- **Easy access:** Sphinx rebuilt for ETkit (API pages, gallery 01–13, offline bibliography), importance analysis in the app, packaged release (PyPI, CITATION.cff, authors), CI.
 
 Each phase ships with tests (published worked examples where they exist).

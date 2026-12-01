@@ -93,7 +93,7 @@ def _theta_rel(swc, fc, wp):
 
 
 def tan2023(tmean, rh, rn, wind, fapar, ppfd, co2, swc, g=0.0, gpp=None, field_capacity=None,
-            wilting_point=None, et_pet=1.0, pressure=None, elevation=0.0, full=False):
+            wilting_point=None, et_pet=1.0, ga=None, pressure=None, elevation=0.0, full=False):
     """Actual ET [mm d-1] of :cite:t:`tan_towards_2023`; use weekly means.
 
     Parameters
@@ -107,7 +107,9 @@ def tan2023(tmean, rh, rn, wind, fapar, ppfd, co2, swc, g=0.0, gpp=None, field_c
     Notes
     -----
     - G_s uses the 24-h mean GPP flux, as the weekly means of the paper imply.
-    - g_a = u/208 (FAO-56), the paper's choice without friction velocity.
+    - g_a = u/208 (FAO-56), the paper's choice without friction velocity. This is a grass value:
+      over tall forest the aerodynamic conductance is roughly ten times larger. Pass ``ga`` [m s-1]
+      (e.g. u*²/u from a flux tower) to override it.
     - T:ET (eq. 8) = 0.0018 R_n + 1.14 fAPAR - 0.0069 T_a - 0.0029 SWC + 0.11, R_n in
       W m-2. The paper states SWC in m3 m-3, for which its coefficient is negligible
       (< 0.002); kept as published. The ratio is clipped to [0.1, 1] (not in the paper).
@@ -122,7 +124,7 @@ def tan2023(tmean, rh, rn, wind, fapar, ppfd, co2, swc, g=0.0, gpp=None, field_c
     chi, _, _ = pmodel_chi(tmean, vpd, co2, pressure)
     gs_mol = 1.6 * (gpp / 12.011 / 86400) / (co2 * 1e-6 * (1 - chi))      # mol m-2 s-1 (eq. 1)
     gs = gs_mol * R * (tmean + 273.15) / (pressure * 1000)                  # m s-1
-    ga = wind / 208.0                                                       # (eq. 4)
+    ga = wind / 208.0 if ga is None else ga                                 # (eq. 4)
     rn_w = rn / 0.0864
     rnc = fapar * (rn_w - g / 0.0864)
     dlt, gam = calc_vpc(tmean), calc_psy(pressure, tmean)

@@ -7,6 +7,7 @@ be passed straight to any method with :func:`call`. Site metadata is stored in
 
 import inspect
 
+import numpy as np
 from numpy import deg2rad, log
 
 COLUMNS = {
@@ -17,13 +18,14 @@ COLUMNS = {
     "rhmax": "maximum relative humidity [%]",
     "rhmin": "minimum relative humidity [%]",
     "ea": "actual vapour pressure [kPa]",
-    "wind": "wind speed at 2 m [m s-1]",
+    "wind": "wind speed at 2 m [m s-1] (convert with wind_2m; ICOS/FLUXNET readers do this when wind_height is given)",
+    "wind_z": "wind speed at measurement height wind_height [m s-1] (TSEB-PT)",
     "rs": "incoming solar radiation [MJ m-2 d-1]",
     "n": "sunshine duration [h]",
     "pressure": "air pressure [kPa]",
-    "precip": "precipitation [mm d-1]",
+    "precip": "precipitation [mm d-1] (a rate also for sub-daily data: mm per half-hour × 48)",
     "pet": "potential ET [mm d-1] (input to AET methods)",
-    "rn": "net radiation [MJ m-2 d-1]",
+    "rn": "net radiation [MJ m-2 d-1] (sub-daily data: rate, W m-2 × 0.0864)",
     "g": "soil heat flux [MJ m-2 d-1]",
     "swc": "soil water content [vol-%]",
     "fapar": "fraction of absorbed photosynthetically active radiation [-]",
@@ -73,4 +75,8 @@ def call(func, forcing, **kwargs):
             if k in params and forcing[k].notna().any()}
     args.update({k: v for k, v in forcing.attrs.items() if k in params})
     args.update(kwargs)
+    lat = args.get("lat")
+    if lat is not None and np.nanmax(np.abs(np.asarray(lat, float))) > np.pi / 2:
+        raise ValueError("lat must be in radians (pyet convention); use site_attrs(lat_deg, ...) "
+                         "or np.deg2rad(lat_deg).")
     return func(**args)

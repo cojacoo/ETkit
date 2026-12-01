@@ -27,6 +27,19 @@ MM_TO_INCHES = 0.0393701
 
 
 
+def _check_monthly_totals(**series):
+    """Warn when monthly input looks like mean rates [mm d-1] instead of monthly totals [mm]."""
+    import warnings
+    import pandas as pd
+    for name, x in series.items():
+        idx = getattr(x, "index", None)
+        if not isinstance(idx, pd.DatetimeIndex) or len(idx) < 3:
+            continue
+        if pd.Series(idx).diff().median() >= pd.Timedelta("28D") and np.nanmax(np.asarray(x, float)) < 15:
+            warnings.warn(f"{name}: monthly values below 15 mm look like mean rates [mm d-1]. "
+                          "Pass monthly TOTALS [mm] (or daily data, which is summed).", stacklevel=3)
+
+
 # ===========================================================================
 # Utility: reshape 1D monthly array to 2D (years x 12)
 # ===========================================================================
@@ -948,6 +961,7 @@ def compute_scpdsi(prcp, pet, awc_mm=100, freq='MS',
         Ensemble: columns scpdsi_<method>, pdsi_<method>, ... for each,
             plus scpdsi_mean, scpdsi_std, scpdsi_min, scpdsi_max
     """
+    _check_monthly_totals(prcp=prcp, pet=pet)
     import pandas as pd
 
     prcp = pd.Series(prcp, dtype=float).copy()
@@ -1501,6 +1515,7 @@ def compute_spi(prcp, scale=3, distribution='gamma',
     -------
     pandas Series of SPI values indexed by month.
     """
+    _check_monthly_totals(prcp=prcp)
     import pandas as pd
 
     prcp = pd.Series(prcp, dtype=float).copy()
@@ -1566,6 +1581,7 @@ def compute_spei(prcp, pet, scale=3, distribution='pearson',
     -------
     pandas Series (single PET) or DataFrame (ensemble).
     """
+    _check_monthly_totals(prcp=prcp, pet=pet)
     import pandas as pd
 
     prcp = pd.Series(prcp, dtype=float).copy()
@@ -1668,6 +1684,7 @@ def palmer_water_balance(prcp, pet, awc_mm=100, evaporation="palmer", e2=None, u
     ``etkit.partition.shokri_or(tmean, rh)`` (Shokri & Or 2011). The lower
     layer is unchanged. Monthly integration: see ``_water_balance``.
     """
+    _check_monthly_totals(prcp=prcp, pet=pet)
     import pandas as pd
     p, e = pd.Series(prcp, dtype=float), pd.Series(pet, dtype=float)
     freq = pd.infer_freq(p.index[:5]) if len(p) > 4 else None

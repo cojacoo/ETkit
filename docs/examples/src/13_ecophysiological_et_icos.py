@@ -56,7 +56,8 @@ EMISSIVITY = 0.98         # surface emissivity for the surface temperature from 
 tha = et.forcing.icos.etc_l2(ICOS_FLUXES, ICOS_METEO, SITE["lat_deg"], SITE["lon"], SITE["elevation"],
                              wind_height=SITE["wind_height"]).loc[PERIOD[0]:PERIOD[1]]
 X = tha.copy()
-X["wind"] = et.forcing.wind_2m(tha.wind, SITE["wind_height"])              # sonic at 42 m -> 2 m
+# wind: the reader converts the 42 m sonic wind to 2 m with the FAO grass profile (a convention over a
+# 28 m forest, not a physical wind); the measured value stays in X.wind_z for TSEB-PT
 X["swc"] = tha.filter(like="swc_level").mean(axis=1, skipna=False)
 X["fapar"] = tha.fapar.rolling(FAPAR_SMOOTHING, center=True, min_periods=5).median()
 X.attrs = tha.attrs
@@ -151,7 +152,7 @@ half_hourly = {
     "PM-JPL (MOD16)": et.aet.pm_jpl(hh.tmean, tmin_hh, hh.rh, hh.rn, fapar_hh, g=hh.g, lai=lai_hh, biome=BIOME,
                                      pressure=hh.pressure),
     "STIC": et.aet.stic(hh.tsurf, hh.tmean, hh.rh, hh.rn, g=hh.g, pressure=hh.pressure),
-    "TSEB-PT": et.aet.tseb_pt(hh.tsurf, hh.tmean, hh.rh, hh.wind, hh.rn, lai_hh.to_numpy(), CANOPY_HEIGHT,
+    "TSEB-PT": et.aet.tseb_pt(hh.tsurf, hh.tmean, hh.rh, hh.wind_z, hh.rn, lai_hh.to_numpy(), CANOPY_HEIGHT,
                               SITE["wind_height"], pressure=hh.pressure),
 }
 complete = lambda s: s.resample("D").mean().where(s.notna().resample("D").sum() >= 44)   # days with >= 44 of 48 half-hours
@@ -182,7 +183,7 @@ fig.show()
 # %%
 def scores(sim, ob):
     b = pd.concat([sim, ob], axis=1).dropna()
-    return dict(n=len(b), r=b.corr().iloc[0, 1], KGE=et.inspection.kge(b.iloc[:, 1], b.iloc[:, 0]),
+    return dict(n=len(b), r=b.corr().iloc[0, 1], KGE=et.inspection.kge(b.iloc[:, 0], b.iloc[:, 1]),
                 bias=b.iloc[:, 0].mean() / b.iloc[:, 1].mean() - 1)
 
 def at_scale(s, scale):

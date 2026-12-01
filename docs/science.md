@@ -4,6 +4,21 @@ Running record of the science behind ETkit: which sources each module draws on, 
 choices we made, and what was checked against what. BibTeX entries live in
 `docs/etkit_references.bib`. Keys are given in [brackets].
 
+
+> **How to read this file.** This is the chronological scientific log of ETkit: sources, checks,
+> decisions and bugs, in the order they happened. Later sections can supersede earlier numbers.
+> Current reference values (2026-12-01):
+>
+> | quantity | current value | superseded values in this log |
+> |:--|:--|:--|
+> | DE-Tha tower ET, energy-balance corrected, 2021–2026-08, months with data | 460–473 mm a-1 (calendar years 391–468) | 569 and 611 mm a-1 (daily closure ratio dropped winter; fixed 2026-11-27) |
+> | DE-Tha uncalibrated weekly KGE (notebook 13) | see the notebook 13 evaluation table | KGE values logged before 2026-12-01 swapped sim/obs; correlations and biases are unaffected |
+> | Haude PET | use `haude_daily` (factors fitted to DWD VPGH) | `haude` on daily means (−35 %) |
+> | DE-RuS coordinates | 50.865906 N, 6.4471445 E, 106 m (ICOS metadata) | 103 m |
+>
+> User-facing guidance (units, method choice, quickstart) is in the README; `et.info(name)` gives each
+> method's inputs, time step and caveats.
+
 ## Sources surveyed (2026-11-27)
 
 - **pyet 1.5.0** [vremec_pyet_2024]: 21 PET methods (combination, radiation, temperature); the fork base.
@@ -995,10 +1010,71 @@ Bias against LE × daily EBC ratio:
 
 - `forcing.icos.fluxnet_hh` reads the FLUXNET HH product (DE-RuS: LE_CORR, GPP_NT_VUT_REF,
   SWC_F_MDS_1–5).
-  - Coordinates of DE-RuS (50.86591 N, 6.44714 E, 103 m) were written from memory.
-    **TODO:** check them against the ICOS station page.
+  - Coordinates of DE-RuS, checked against ICOS Carbon Portal metadata (2026-12-01):
+    50.865906 N, 6.4471445 E, 106 m (an earlier 103 m was wrong).
 - TSEB-PT: z/L clipped to [−2, 1] (Businger-Dyer range); without the clip, ln_m < 0 in strongly
   unstable air over the rough canopy.
 - **Notebook execution:** the earlier "hangs" of notebook 11 (up to 70 min) were lost kernel
   replies in nbconvert, with kernel and client both idle, not computation. The notebook runs in
   about 2 min. Always execute with `--ExecutePreprocessor.timeout=300`.
+
+## Review of the documentation and fixes (2026-12-01)
+
+Two reviewers (hydrometeorological experts: provider/maintainer and user perspective) read the
+documentation, ran the workflows, answered each other's reports and agreed on a joint list.
+
+### DOIs
+
+- All DOIs in `etkit_references.bib` were checked against Crossref (title and year) and doi.org.
+  - 40 DOIs are correct, and the ICOS DataCite DOI resolves.
+  - Added: Morton 1983a,b, McNaughton & Black 1973, Boesten & Stroosnijder 1986.
+  - All 88 citation keys used in the code exist.
+- pyet's upstream Zotero library: `hargreaves_estimating_1982` points to a 1983 *Discussion*. The
+  correct DOI is 10.1061/JRCEA4.0001390; this has to be fixed upstream.
+- ICOS datasets: per-file citations from Carbon Portal metadata were added (4 bib entries).
+
+### Fixes
+
+- **KGE arguments were swapped** in notebooks 11 and 13 (obs passed as sim). All KGE values in those
+  notebooks and in log entries before this date are wrong; r and bias are not affected.
+- **Haude:** registry inputs now say 14:00 values; caveat shown by `info`; `haude_daily`'s label states
+  it was fitted to DWD's AMBAV output.
+- **Wind:** the ICOS and FLUXNET readers convert to 2 m when `wind_height` is given and keep `wind_z`.
+  `tseb_pt` takes `wind_z`. The schema text is corrected.
+- **Precipitation** from the half-hourly readers is a rate in mm d-1, like every other flux.
+- `forcing.call` rejects latitude in degrees.
+- `PET`/`AET.predict` return a Series and warn on a time-step mismatch with the method.
+- Palmer, scPDSI, SPI and SPEI warn when monthly input looks like mean rates instead of totals.
+- **`inspection.consistent`:** dependent inputs (tmax/tmin, rh↔ea, n↔rs) are kept consistent inside
+  `scale_importance` and `elasticity`. Elasticity reports temperature once. The S range (it can
+  exceed 1) is documented.
+- **Registry:**
+  - `tseb_pt` is kind AET;
+  - `pm_jpl` gets a fittable `cl_scale`;
+  - missing references added (Walter 2000, Willmott 1985, Bouchet 1963);
+  - `get` resolves function names;
+  - `info` shows aliases and caveats, without Sphinx markup.
+- **`tan2023`:** optional aerodynamic conductance `ga`; documented that u/208 is a grass value.
+- **`downscale.to_subdaily`** (new): daily → sub-daily with cos-zenith (default) or sine shape, daily
+  mean conserved, optional night share.
+  - Against half-hourly towers: r = 0.955 for radiation at both sites; for ET r = 0.91 at DE-RuS
+    (peak time matches) and 0.86 at DE-Tha.
+  - The forest peaks at 09:30, earlier than the sun, because of morning evaporation of intercepted
+    water and dew and afternoon stomatal closure.
+  - Night ET is 5–9 % of the daily total; `night_fraction=0.05` improves the fit.
+- **README:** quickstart without download, units and conventions table, method decision guide, data
+  and licences section, corrected examples and claims.
+- **Demo app:** `app/etkit_app.py`.
+
+### Open (decision or larger work)
+
+- Sphinx documentation is still pyet's:
+  - the API pages for ETkit modules are missing;
+  - the gallery covers only 01–10;
+  - the units page has errors;
+  - the build needs the online Zotero library.
+- `CITATION.cff`, pyproject authors/URLs and the LICENSE copyright line are still pyet's: an author
+  decision.
+- PLAN.md layout/API sections are outdated.
+- Caveats that live only in this log should move into the docstrings: Granger-Gray constants, Feddes
+  defaults, Kuzmin wind height, `shokri_or` factor 4, SPEI Pearson III, index NaN filling.

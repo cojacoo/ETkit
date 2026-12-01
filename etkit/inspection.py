@@ -69,14 +69,47 @@ def evaluate(estimators, X, y, train=None):
     return pd.DataFrame(rows).T
 
 
+def consistent(Xa, base):
+    """Keep dependent inputs consistent after drivers of ``base`` were changed in ``Xa``.
+
+    - tmax and tmin move with tmean (diurnal range kept);
+    - vapour pressure ea is the conserved humidity variable: if ea or the temperature
+      changed, rh follows from ea and T; if only rh changed, ea follows from rh and T;
+    - sunshine duration n scales with radiation rs.
+    Used by :func:`elasticity` and :func:`scale_importance`.
+    """
+    from .meteo_utils import calc_e0
+    Xa = Xa.copy()
+    changed = lambda c: c in Xa and c in base and not np.allclose(Xa[c], base[c], equal_nan=True)
+    if changed("tmean"):
+        for t in ("tmax", "tmin"):
+            if t in base:
+                Xa[t] = base[t] + (Xa["tmean"] - base["tmean"])
+    if "ea" in Xa and "rh" in Xa:
+        if changed("ea") or changed("tmean"):
+            Xa["rh"] = (100 * Xa["ea"] / calc_e0(Xa["tmean"])).clip(1, 100)
+        elif changed("rh"):
+            Xa["ea"] = Xa["rh"] / 100 * calc_e0(Xa["tmean"])
+    if changed("rs") and "n" in base:
+        Xa["n"] = (base["n"] * Xa["rs"] / base["rs"]).where(base["rs"] > 0, base["n"])
+    Xa.attrs = base.attrs
+    return Xa
+
+
 def elasticity(estimator, X, drivers=None, delta=0.01, dt=1.0):
     """Sensitivity of the mean prediction to each driver.
 
     For most drivers the elasticity (ΔET/ET)/(ΔX/X) under a relative change
-    ``delta``. Temperatures (°C has no meaningful ratio) get the relative
-    change of ET per ``dt`` kelvin instead [K-1]. Central differences.
+    ``delta``. Temperature (°C has no meaningful ratio) gets the relative change
+    of ET per ``dt`` kelvin instead [K-1]; tmean, tmax and tmin are shifted
+    together and reported once as "tmean". Dependent inputs are kept
+    consistent (:func:`consistent`: rh follows ea, n follows rs), so a humidity
+    elasticity is meaningful whether the method reads rh or ea.
+    0 means the method does not use the driver. Central differences.
     """
     drivers = drivers or [c for c in X.columns if c in COLUMNS and c != "pet"]
+    if "tmean" in drivers:
+        drivers = [c for c in drivers if c not in ("tmax", "tmin")]
     base = np.nanmean(estimator.predict(X))
     out = {}
     for c in drivers:
@@ -88,6 +121,7 @@ def elasticity(estimator, X, drivers=None, delta=0.01, dt=1.0):
         else:
             up[c], dn[c] = X[c] * (1 + delta), X[c] * (1 - delta)
             denom = 2 * delta
+        up, dn = consistent(up, X), consistent(dn, X)
         d = np.nanmean(estimator.predict(up)) - np.nanmean(estimator.predict(dn))
         out[c] = d / base / denom
     return pd.Series(out, name="elasticity")
@@ -183,7 +217,7 @@ def _ablate(X, cols, component, windows):
     return Xa
 
 
-def scale_importance(model, X, drivers, windows=("M",), interactions=False):
+def scale_importance(model, X, drivers, windows=("M",), interactions=False, keep_consistent=True):
     """Which driver variability drives the model output at which time scale?
 
     For every driver and every time-scale component (:func:`scale_components`),
@@ -193,8 +227,12 @@ def scale_importance(model, X, drivers, windows=("M",), interactions=False):
 
     S = Var(y_c − y'_c) / Var(y_c)
 
-    0: the driver's variability at this scale does not matter; 1: it explains
-    all of it. With ``interactions=True`` pairs are removed together, and
+    0: the driver's variability at this scale does not matter (or the method
+    does not use it); 1: removing it removes all of the output's variability at
+    that scale. S can exceed 1 when the removal creates new, compensating
+    variability (non-linear methods, clipping). Dependent inputs are kept
+    consistent (:func:`consistent`) unless ``keep_consistent=False``.
+    With ``interactions=True`` pairs are removed together, and
     I = S_jk − S_j − S_k > 0 means synergy (the pair matters more together),
     < 0 redundancy or compensation.
 
@@ -203,7 +241,8 @@ def scale_importance(model, X, drivers, windows=("M",), interactions=False):
     {component: DataFrame (driver × driver)}.
     """
     f = model.predict if hasattr(model, "predict") else model
-    run = lambda Xin: pd.Series(np.asarray(f(Xin), float), index=Xin.index)
+    run = lambda Xin: pd.Series(np.asarray(f(consistent(Xin, X) if keep_consistent else Xin), float),
+                                index=Xin.index)
     y = run(X)
     yc = scale_components(y, windows)
     comps = list(yc.columns)

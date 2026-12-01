@@ -9,6 +9,7 @@ code. Family, ancestry, references and free parameters are curated here. See
 """
 
 import inspect
+import re
 from dataclasses import dataclass, field
 
 import pandas as pd
@@ -48,6 +49,7 @@ class Method:
     alias: str = None               # readable name accepted by get(), e.g. "lascam" for evap_19
     source_models: str = None       # models that use the method (MARRMoT functions)
     validity: dict = None           # published performance notes, e.g. {"rank_burns2026": 1}
+    inputs: dict = None             # method-specific input descriptions overriding the schema, e.g. 14:00 values
     drivers: dict = field(init=False, compare=False)
 
     def __post_init__(self):
@@ -77,7 +79,7 @@ _ = [
     Method("pm", combination.pm, "PET", "combination", 1965,
            ("monteith_evaporation_1965",), ("penman",), **_C),
     Method("pm_asce", combination.pm_asce, "PET", "combination", 2005,
-           ("monteith_evaporation_1965",), ("pm",),
+           ("walter_asces_2000", "monteith_evaporation_1965"), ("pm",),
            surface="reference grass (os) / alfalfa (rs)", **_C),
     Method("pm_fao56", combination.pm_fao56, "PET", "combination", 1998,
            ("allen_crop_1998",), ("pm",), surface="reference grass, 0.12 m", **_C),
@@ -113,7 +115,7 @@ _ = [
            ("hargreaves_estimating_1982",), params=("k",),
            calibrated="Davis, California (USA), lysimeter"),
     Method("thornthwaite", temperature.thornthwaite, "PET", "temperature", 1948,
-           ("thornthwaite_approach_1948",), timestep="monthly or daily",
+           ("thornthwaite_approach_1948", "willmott_climatology_1985"), timestep="monthly or daily",
            calibrated="central/eastern USA"),
     Method("blaney_criddle", temperature.blaney_criddle, "PET", "temperature", 1952,
            ("blaney_determining_1952",), params=("k",), calibrated="western USA (irrigated)"),
@@ -123,9 +125,14 @@ _ = [
            ("linacre_simple_1977",), ("penman",)),
     # --- humidity ---
     Method("haude", temperature.haude, "PET", "humidity", 1955,
-           ("haude_determination_1955",), params=("k",), calibrated="Germany"),
+           ("haude_determination_1955",), params=("k",), calibrated="Germany",
+           inputs={"tmean": "air temperature at 14:00, NOT the daily mean [°C]",
+                   "rh": "relative humidity at 14:00, NOT the daily mean [%]"},
+           known_bias="Daily means halve the vapour pressure deficit (−35 % at Dresden). With daily data use haude_daily."),
     Method("haude_daily", pet_extra.haude_daily, "PET", "humidity", 1955,
-           ("haude_determination_1955",), ("haude",), params=("k",), calibrated="Germany"),
+           ("haude_determination_1955",), ("haude",), params=("k",),
+           calibrated="monthly factors fitted to DWD's Haude PET (AMBAV VPGH, model output) at Dresden-Klotzsche "
+                      "1991–2010; validated 2011–2025 (+2 %) and at Chemnitz (+7 %)"),
     Method("romanenko", temperature.romanenko, "PET", "humidity", 1961,
            ("romanenko_computation_1961",), params=("k",), calibrated="former USSR"),
     Method("turc_wendling", pet_extra.turc_wendling, "PET", "radiation", 1995,
@@ -144,7 +151,7 @@ _ = [
            ("morton_operational_1983", "mcmahon_estimating_2013"), ("penman", "priestley_taylor"),
            timestep="monthly", calibrated="Canada, USA, Africa, Australia (Morton 1983a)"),
     Method("szilagyi_jozsa", aet.szilagyi_jozsa, "AET", "complementary", 2008,
-           ("szilagyi_new_2008",), ("penman", "priestley_taylor"), params=("alpha",),
+           ("szilagyi_new_2008", "bouchet_evapotranspiration_1963"), ("penman", "priestley_taylor"), params=("alpha",),
            any_of=(("rn", "rs"),), timestep="monthly (recommended)"),
     Method("szilagyi", aet.szilagyi, "AET", "complementary", 2017,
            ("szilagyi_calibration-free_2017", "szilagyi_thermodynamic_2021"),
@@ -154,7 +161,7 @@ _ = [
            ("brutsaert_advection-aridity_1979",), ("penman", "priestley_taylor"),
            params=("alpha",), any_of=(("rn", "rs"),), timestep="monthly (recommended)"),
     Method("granger_gray", aet.granger_gray, "AET", "complementary", 1989,
-           ("granger_evaporation_1989",), ("penman",), any_of=(("rn", "rs"),)),
+           ("granger_evaporation_1989",), ("penman",), any_of=(("rn", "rs"),), timestep="daily or monthly"),
     # --- ecophysiological constraints / optimality (need fAPAR) ---
     Method("pt_jpl", aet.pt_jpl, "AET", "ecophysiological", 2008, ("fisher_global_2008",),
            ("priestley_taylor",), params=("alpha",), bounds={"alpha": (0.3, 2.0)}, surface="vegetation (fAPAR)", calibrated="global FLUXNET (no site calibration)"),
@@ -166,15 +173,17 @@ _ = [
            params=("et_pet",), bounds={"et_pet": (0.1, 1.0)}, timestep="weekly",
            surface="vegetation (fAPAR, CO2)"),
     Method("pm_jpl", aet.pm_jpl, "AET", "ecophysiological", 2011, ("mu_improvements_2011",), ("pm",),
-           params=("cl",), bounds={"cl": (0.0005, 0.02)}, timestep="daily or half-hourly",
+           params=("cl_scale",), bounds={"cl_scale": (0.2, 5.0)}, timestep="daily or half-hourly",
            surface="vegetation (fAPAR, biome)"),
     # --- thermal: radiometric surface temperature (instantaneous) ---
     Method("stic", aet.stic, "AET", "thermal", 2014, ("mallick_surface_2014", "mallick_reintroducing_2015"),
            ("pm", "priestley_taylor"), params=("alpha",), bounds={"alpha": (0.5, 2.0)},
-           timestep="half-hourly (instantaneous)"),
-    Method("tseb_pt", aet.tseb_pt, "partition", "thermal", 1995, ("norman_source_1995", "kustas_evaluation_1999"),
+           timestep="half-hourly (instantaneous)",
+           inputs={"rn": "net radiation, half-hourly rate [MJ m-2 d-1 equivalent = W m-2 × 0.0864]"}),
+    Method("tseb_pt", aet.tseb_pt, "AET", "thermal", 1995, ("norman_source_1995", "kustas_evaluation_1999"),
            ("priestley_taylor",), params=("alpha",), bounds={"alpha": (0.5, 2.0)},
-           timestep="half-hourly (instantaneous)", surface="vegetation (LAI, canopy height)"),
+           timestep="half-hourly (instantaneous)", surface="vegetation (LAI, canopy height)",
+           inputs={"rn": "net radiation, half-hourly rate [MJ m-2 d-1 equivalent = W m-2 × 0.0864]"}),
     # --- Budyko curves (long-term water balance) ---
     Method("budyko", aet.budyko.budyko, "AET", "budyko", 1974,
            ("budyko_climate_1974",), timestep="long-term"),
@@ -244,11 +253,15 @@ ALIASES = {m.alias: m.name for m in METHODS.values() if m.alias}
 
 
 def get(name):
-    """Return the :class:`Method` record for ``name`` or its alias (e.g. "lascam")."""
-    try:
-        return METHODS[ALIASES.get(name, name)]
-    except KeyError:
-        raise KeyError(f"unknown method {name!r}; see et.registry.METHODS") from None
+    """Return the :class:`Method` record for ``name``, its alias (e.g. "lascam") or its
+    function name (e.g. "compute_scpdsi")."""
+    name = ALIASES.get(name, name)
+    if name in METHODS:
+        return METHODS[name]
+    for m in METHODS.values():
+        if m.func.__name__ == name:
+            return m
+    raise KeyError(f"unknown method {name!r}; see et.catalogue()")
 
 
 def query(needs=None, **filters):
@@ -294,7 +307,13 @@ RETURNS = {
 }
 
 
-def _unit(name):
+def _describe(m, name):
+    return (m.inputs or {}).get(name, UNITS.get(name, ""))
+
+
+def _unit(name, m=None):
+    if m and name in (m.inputs or {}):
+        return f"({m.inputs[name]})"                     # method-specific: show in full
     text = UNITS.get(name, "")
     return text[text.find("["):] if "[" in text else ""
 
@@ -317,11 +336,12 @@ def catalogue(kind=None, family=None, timestep=None, needs=None):
             continue
         rows.append(dict(
             name=m.name, kind=m.kind, family=m.family, timestep=m.timestep,
-            inputs=", ".join(f"{d} {_unit(d)}".strip() for d in m.drivers["required"]),
+            alias=m.alias,
+            inputs=", ".join(f"{d} {_unit(d, m)}".strip() for d in m.drivers["required"]),
             one_of=" | ".join("/".join(g) for g in m.any_of),
             optional=", ".join(m.drivers["optional"]),
             params=", ".join(f"{k}={v}" for k, v in m.defaults.items()),
-            returns=RETURNS.get(m.kind, ""), reference=", ".join(m.reference)))
+            returns=RETURNS.get(m.kind, ""), caveat=m.known_bias, reference=", ".join(m.reference)))
     return pd.DataFrame(rows).set_index("name") if rows else pd.DataFrame()
 
 
@@ -329,20 +349,23 @@ def info(name):
     """Readable sheet of one method: inputs with units, time step, parameters, how to call it."""
     m = get(name)
     doc = " ".join((inspect.getdoc(m.func) or "").split("\n\n")[0].split())
-    lines = [f"{m.name}  ({m.kind}, {m.family}, {m.year})", f"  {doc}",
+    doc = re.sub(r":cite:[tp]?:`([^`]+)`", r"\1", doc)                      # plain text in the terminal
+    lines = [f"{m.name}" + (f" (alias {m.alias})" if m.alias else "") + f"  ({m.kind}, {m.family}, {m.year})", f"  {doc}",
              f"  time step : {m.timestep}", f"  returns   : {RETURNS.get(m.kind, '')}", "  inputs    :"]
-    lines += [f"    {d:<14} {UNITS.get(d, '')}" for d in m.drivers["required"]]
+    lines += [f"    {d:<14} {_describe(m, d)}" for d in m.drivers["required"]]
     if m.any_of:
         lines.append("  one of each group: " + "; ".join(" / ".join(g) for g in m.any_of))
     if m.drivers["optional"]:
         lines.append("  optional  :")
-        lines += [f"    {d:<14} {UNITS.get(d, '')}" for d in m.drivers["optional"]]
+        lines += [f"    {d:<14} {_describe(m, d)}" for d in m.drivers["optional"]]
     if m.defaults:
         b = m.bounds or {}
         lines.append("  free parameters (fit): " + ", ".join(
             f"{k}={v}" + (f" in {b[k]}" if k in b else "") for k, v in m.defaults.items()))
     if m.calibrated:
         lines.append(f"  calibrated for: {m.calibrated}")
+    if m.known_bias:
+        lines.append(f"  CAVEAT    : {m.known_bias}")
     lines.append(f"  references: {', '.join(m.reference)}")
     est = {"PET": "PET", "AET": "AET"}.get(m.kind)
     lines.append(f"  call      : et.{est}('{m.name}').predict(df)" if est

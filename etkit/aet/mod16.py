@@ -46,7 +46,7 @@ def _ramp(x, lo, hi):
     return np.clip((x - lo) / (hi - lo), 0, 1)
 
 
-def pm_jpl(tmean, tmin, rh, rn, fapar, g=0.0, lai=None, biome="ENF", cl=None,
+def pm_jpl(tmean, tmin, rh, rn, fapar, g=0.0, lai=None, biome="ENF", cl_scale=1.0,
            pressure=None, elevation=0.0, full=False):
     """MOD16 actual ET [mm d-1] after :cite:t:`mu_improvements_2011`.
 
@@ -56,7 +56,7 @@ def pm_jpl(tmean, tmin, rh, rn, fapar, g=0.0, lai=None, biome="ENF", cl=None,
     fapar: used as fractional cover F_c (as in MOD16, F_c = FPAR);
     lai: default from fAPAR, LAI = -ln(1 - fAPAR)/0.5;
     biome: IGBP class of the BPLUT (``BIOMES``), e.g. "ENF", "DBF", "GRA", "CRO";
-    cl: override the biome's mean potential stomatal conductance [m s-1] (free for ``fit``).
+    cl_scale: factor on the biome's mean potential stomatal conductance CL (free for ``fit``).
     full: if True, return a DataFrame with ET, T, Ei, Es.
 
     Notes
@@ -68,8 +68,7 @@ def pm_jpl(tmean, tmin, rh, rn, fapar, g=0.0, lai=None, biome="ENF", cl=None,
     - Units of β in the soil constraint follow the JPL code (Pa).
     """
     p = dict(zip(KEYS, BIOMES[biome]))
-    if cl is not None:
-        p["cl"] = cl
+    p["cl"] *= cl_scale
     pressure = calc_press(elevation, pressure)
     P = pressure * 1000.0
     tk = tmean + 273.15

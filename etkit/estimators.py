@@ -14,6 +14,8 @@ work with scikit-learn installed (``pip install etkit[ml]``); without it the
 classes work standalone.
 """
 
+import warnings
+
 import numpy as np
 import pandas as pd
 
@@ -51,9 +53,11 @@ class Estimator(_Base):
         return registry.get(self.method)
 
     def predict(self, X):
+        """Run the method on the forcing table X; returns a Series with X's index."""
+        _check_timestep(self.record, X)
         kw = {**self.params, **getattr(self, "params_", {})}
         out = call(self.record.func, X, **kw)
-        return out.to_numpy() if isinstance(out, pd.Series) else np.asarray(out)
+        return pd.Series(np.asarray(out, float), index=X.index, name=self.method)
 
     def fit(self, X, y, bounds=None, factor=4.0):
         """Calibrate free parameters not fixed in the constructor.
@@ -89,6 +93,21 @@ class Estimator(_Base):
         yhat, y = self.predict(X), np.asarray(y, float)
         ok = np.isfinite(yhat) & np.isfinite(y)
         return 1 - np.sum((y[ok] - yhat[ok]) ** 2) / np.sum((y[ok] - y[ok].mean()) ** 2)
+
+
+def _check_timestep(rec, X):
+    """Warn when the data's time step does not match the method's (registry ``timestep``)."""
+    idx = getattr(X, "index", None)
+    if not isinstance(idx, pd.DatetimeIndex) or len(idx) < 3:
+        return
+    step = pd.Series(idx).diff().median()
+    ts = rec.timestep
+    wrong = ((ts.startswith("monthly") and "daily" not in ts and step < pd.Timedelta("20D"))
+             or (ts == "weekly" and step < pd.Timedelta("5D"))
+             or (ts.startswith("half-hourly") and step >= pd.Timedelta("1D"))
+             or (ts == "daily" and step >= pd.Timedelta("20D") and rec.kind == "AET"))
+    if wrong:
+        warnings.warn(f"{rec.name} is meant for {ts} data, got a time step of {step}.", stacklevel=3)
 
 
 class PET(Estimator):

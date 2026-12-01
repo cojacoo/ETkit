@@ -50,7 +50,7 @@ from .rad_utils import (
 from . import aet, forcing, indices, inspection, partition
 from .pet_extra import haude_daily, mcnaughton_black, penman_open_water, turc_wendling
 from .aet import brutsaert_stricker, granger_gray, szilagyi, szilagyi_jozsa
-from . import registry
+from . import downscale, registry
 from .registry import catalogue, info
 from .estimators import PET, AET, Pipeline
 from .version import __version__

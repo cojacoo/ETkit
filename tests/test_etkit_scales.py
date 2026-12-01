@@ -50,3 +50,14 @@ def test_seasonal_lags():
     y = pd.Series(np.sin(2 * np.pi * (doy - 100) / 365), index=IDX)    # y lags the driver by 20 d
     lag = ins.seasonal_lags(y, X, ["sun"]).loc["sun", "lag_days"]
     assert lag == pytest.approx(20, abs=2)
+
+
+def test_downscale_conserves_daily_mean_and_follows_sun():
+    d = pd.Series([3.0, 5.0], index=pd.date_range("2023-06-01", periods=2))
+    for shape in ("cosz", "sine"):
+        sub = et.downscale.to_subdaily(d, 51.0, 13.6, "1h", shape=shape, utc_offset=1, night_fraction=0.05)
+        assert np.allclose(sub.resample("D").mean(), d)
+        assert 11 <= sub.idxmax().hour <= 13 and sub.min() > 0          # night share > 0
+    w = et.downscale.weights(d.index, 51.0, 13.6, "30min", utc_offset=1)
+    assert np.allclose(w.groupby(w.index.normalize()).sum(), 1)
+    assert (w.between_time("22:00", "02:00") == 0).all()                 # no sun at night in June

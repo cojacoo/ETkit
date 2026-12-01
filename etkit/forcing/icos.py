@@ -11,7 +11,7 @@ import zipfile
 import numpy as np
 import pandas as pd
 
-from .standard import site_attrs
+from .standard import site_attrs, wind_2m
 
 # FLUXNET daily variable -> (standard name, factor)
 _DD = {
@@ -94,6 +94,16 @@ def _mdc_daily(s, days=7, min_raw=0.5):
     return daily.asfreq("D"), cov.asfreq("D")
 
 
+def _winds(df, wind_height):
+    """Keep the measured wind as ``wind_z``; ``wind`` at 2 m (FAO-56 eq. 47) when the height is known.
+
+    FAO eq. 47 assumes a grass profile; over tall canopies the 2 m value is only a convention."""
+    df["wind_z"] = df["wind"]
+    if wind_height:
+        df["wind"] = wind_2m(df["wind_z"], wind_height)
+    return df
+
+
 def etc_l2(fluxes, meteo, lat_deg, lon, elevation, wind_height=None, min_cov=0.75):
     """Daily forcing and observed ET from ICOS ETC L2 *interim* files.
 
@@ -109,8 +119,10 @@ def etc_l2(fluxes, meteo, lat_deg, lon, elevation, wind_height=None, min_cov=0.7
     the mean over the profiles at each depth level (1 = shallowest; the depths are in
     the ICOS site metadata).
     Meteorology: daily means (sums for P) where ≥ ``min_cov`` of the
-    half-hours are valid. Wind is the sonic WS at measurement height
-    (``wind_height`` kept in attrs; convert before using 2 m methods).
+    half-hours are valid. Wind: ``wind_z`` is the sonic WS at measurement height;
+    ``wind`` is converted to 2 m (FAO-56 eq. 47) when ``wind_height`` is given,
+    else it stays at measurement height. The grass profile is only a convention
+    over tall forest.
 
     Observed ET [mm d-1]:
       et_obs      from LE after mean-diurnal-course gap filling
@@ -171,6 +183,7 @@ def etc_l2(fluxes, meteo, lat_deg, lon, elevation, wind_height=None, min_cov=0.7
     df["ppfd"] = ppfd["IN"] * 0.0864                                       # umol m-2 s-1 -> mol m-2 d-1
     df["fapar"] = np.clip(1 - (ppfd["OUT"] + ppfd["BC_IN"]) / ppfd["IN"], 0, 1)
     df["co2"] = _daily_mean(flx["CO2"], min_cov) if "CO2" in flx else np.nan
+    df = _winds(df, wind_height)
     df = df.asfreq("D")
     df.attrs = site_attrs(lat_deg, lon, elevation, wind_height=wind_height,
                           source=f"ICOS ETC L2 interim ({fluxes}, {meteo})")
@@ -183,7 +196,8 @@ def etc_l2_hh(fluxes, meteo, lat_deg, lon, elevation, wind_height=None):
     Same files, citation and column names as :func:`etc_l2`. Rates keep the
     daily units of ETkit, so the same methods run on half-hours:
     rs, rn, g [MJ m-2 d-1 equivalent = W m-2 × 0.0864], ppfd [mol m-2 d-1 rate],
-    et_obs [mm d-1 rate from LE]; precip [mm per half-hour]. Extra columns:
+    et_obs and precip [mm d-1 rates; × 1/48 for mm per half-hour]. Wind as in
+    :func:`etc_l2` (``wind`` at 2 m when ``wind_height`` is given, ``wind_z`` measured). Extra columns:
     le, h [W m-2], lw_in, lw_out [W m-2] and tsurf [°C], the radiometric
     surface temperature from the longwave radiometers (emissivity 0.98).
     """
@@ -208,6 +222,8 @@ def etc_l2_hh(fluxes, meteo, lat_deg, lon, elevation, wind_height=None):
     from ..aet.thermal import surface_temperature
     df["tsurf"] = surface_temperature(df["lw_out"], df["lw_in"])
     df = df.join(flx.rename(columns={"LE": "le", "H": "h", "WS": "wind", "CO2": "co2"}), how="outer")
+    df = _winds(df, wind_height)
+    df["precip"] = df["precip"] * 48                                    # mm per half-hour -> rate [mm d-1]
     df["et_obs"] = df["le"] * 0.0864 / LAMBDA
     df = df.asfreq("30min")
     df.attrs = site_attrs(lat_deg, lon, elevation, wind_height=wind_height,
@@ -227,8 +243,8 @@ _HH = {  # FLUXNET name -> (ETkit name, factor); rates in ETkit daily units (W m
 def fluxnet_hh(path, lat_deg, lon, elevation, wind_height=None):
     """Half-hourly forcing and fluxes from a FLUXNET-format HH file (e.g. ICOS FLUXNET product).
 
-    Same column names and units as :func:`etc_l2_hh` (rates in ETkit daily units;
-    precip per half-hour), plus ``le_corr`` (energy-balance corrected LE),
+    Same column names and units as :func:`etc_l2_hh` (rates in ETkit daily units,
+    also precip; wind at 2 m when ``wind_height`` is given, ``wind_z`` measured), plus ``le_corr`` (energy-balance corrected LE),
     ``et_obs_ebc`` from it, ``gpp`` [µmol m-2 s-1, night-time partitioning],
     ``le_qc`` (0 measured, 1–3 gap-filled), ``ustar`` and ``swc_level1…`` from
     SWC_F_MDS_1…. Relative humidity is filled from TA_F and VPD_F where RH is
@@ -245,6 +261,8 @@ def fluxnet_hh(path, lat_deg, lon, elevation, wind_height=None):
     if {"lw_out", "lw_in"} <= set(df):
         from ..aet.thermal import surface_temperature
         df["tsurf"] = surface_temperature(df["lw_out"], df["lw_in"])
+    df = _winds(df, wind_height)
+    df["precip"] = df["precip"] * 48                                    # mm per half-hour -> rate [mm d-1]
     df["et_obs"] = df["le"] * 0.0864 / LAMBDA
     if "le_corr" in df:
         df["et_obs_ebc"] = df["le_corr"] * 0.0864 / LAMBDA

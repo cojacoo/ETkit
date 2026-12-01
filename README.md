@@ -1,17 +1,49 @@
 # ETkit: evapotranspiration, evaporation, transpiration and actual ET
 
-ETkit is a Python package for potential, reference and actual evapotranspiration (PET, ETo, ETact),
-its components (soil evaporation E, transpiration T, interception Ei) and ET-based drought indices.
-It aims at a scikit-style interface (functional API plus estimator objects with `fit`/`predict`) and a
-method registry that records the genealogy, drivers and validity of every method.
+Evapotranspiration (ET) is a long-standing problem of hydrometeorology: it closes both the water and
+the energy balance, yet it is rarely measured and mostly estimated. Over seven decades this has produced
+hundreds of methods and several excellent collections:
 
-**Status:** early development (`0.1.0.dev0`). See [PLAN.md](PLAN.md) for the roadmap and
-[docs/science.md](docs/science.md) for scientific notes, sources and implementation decisions.
+- the reviews and worked examples of **FAO-56** (Allen et al. 1998) and **McMahon et al. (2013)**,
+  [doi:10.5194/hess-17-1331-2013](https://doi.org/10.5194/hess-17-1331-2013);
+- **pyet** (Vremec et al. 2024), [doi:10.5194/gmd-17-7083-2024](https://doi.org/10.5194/gmd-17-7083-2024),
+  [github.com/pyet-org/pyet](https://github.com/pyet-org/pyet): potential ET in Python, the base of this package;
+- the R package **Evapotranspiration** (Guo et al. 2016),
+  [doi:10.1016/j.envsoft.2015.12.019](https://doi.org/10.1016/j.envsoft.2015.12.019);
+- **MARRMoT** (Knoben et al. 2019), [doi:10.5194/gmd-12-2463-2019](https://doi.org/10.5194/gmd-12-2463-2019),
+  with the evaluation of its actual-ET formulations by Burns et al. (2026),
+  [doi:10.5194/hess-30-4509-2026](https://doi.org/10.5194/hess-30-4509-2026);
+- the remote-sensing models of **JPL** ([github.com/JPL-Evapotranspiration-Algorithms](https://github.com/JPL-Evapotranspiration-Algorithms):
+  PT-JPL, PM-JPL/MOD16, STIC) and **geeet** ([github.com/kaust-halo/geeet](https://github.com/kaust-halo/geeet)),
+  **pyTSEB** ([github.com/hectornieto/pyTSEB](https://github.com/hectornieto/pyTSEB));
+- the drought-index codes **climate_indices** ([github.com/monocongo/climate_indices](https://github.com/monocongo/climate_indices))
+  and **SPEI** (Vicente-Serrano et al. 2010, [doi:10.1175/2009JCLI2909.1](https://doi.org/10.1175/2009JCLI2909.1)).
 
-ETkit is a fork of [pyet](https://github.com/pyet-org/pyet) (v1.5.0, MIT licence) by Vremec, Collenteur and Birk.
-All pyet methods can be called as before, with `import etkit as et`. Changes to pyet methods are
-marked in the code and listed under [Changes to pyet](#changes-to-pyet).
-Please cite pyet when you use these methods (see below).
+ETkit consolidates these efforts for practical use, to help proven methods get adopted and to make
+progress measurable. It offers three things:
+
+1. **A large, curated collection.** 73 methods in one interface: potential and reference ET, actual ET
+   (complementary relationship, Budyko, soil-water buckets, Morton, PT-JPL family, MOD16, optimality,
+   thermal STIC/TSEB), partitioning into soil evaporation, transpiration and interception, and the
+   drought indices that contain an ET model. Every method carries its inputs, units, time step,
+   parameters, references and known caveats in a registry, and many are checked against published worked
+   examples, operational products or eddy-covariance data ([docs/science.md](docs/science.md)).
+2. **A framework for feature importance in any given climate.** Provide forcing (and, if available,
+   measured ET) for your site, and ETkit tells which drivers move each model, which carry information
+   about the real ET, and at which time scale (half-hourly, day-to-day, seasonal, anomalies), including
+   driver interactions. The aim is to inform decisions on the **observation setup** (what to measure,
+   at which resolution) and on **model selection** (which method is right, for the right reason).
+3. **An easy approach to the library.** `et.catalogue()` and `et.info()` find the method that fits your
+   data and time step; a decision guide, a units table, worked notebooks and a demo app
+   (`streamlit run app/etkit_app.py`) lead from a CSV of station data to ET0 and ETa.
+
+**Status:** early development (`0.1.0.dev0`). [PLAN.md](PLAN.md) has the roadmap and
+[docs/science.md](docs/science.md) the scientific log (sources, checks, decisions, known issues).
+
+ETkit is a fork of [pyet](https://github.com/pyet-org/pyet) (v1.5.0, MIT licence) by Vremec, Collenteur
+and Birk. All pyet methods can be called as before with `import etkit as et`; changes to pyet methods are
+listed under [Changes to pyet](#changes-to-pyet). Please cite pyet and the original method papers when
+you use them (see [Data and licences](#data-and-licences) and [Citing](#citing)).
 
 ## Installation
 
@@ -21,6 +53,63 @@ Development install from this folder:
 pip install -e .            # core (numpy, pandas, xarray, scipy)
 pip install -e .[ml]        # + scikit-learn interop
 ```
+
+## Quickstart (no download needed)
+
+```python
+import numpy as np, pandas as pd, etkit as et
+
+day = np.arange(90)                                    # 90 days of synthetic station data
+df = pd.DataFrame({"tmean": 15 + 4 * np.sin(day / 6), "tmax": 21 + 4 * np.sin(day / 6),
+                   "tmin": 9 + 4 * np.sin(day / 6), "rh": 70.0, "rs": 18 + 5 * np.cos(day / 4),
+                   "wind": 2.0, "precip": np.where(day % 7 == 0, 12.0, 0.0)},
+                  index=pd.date_range("2024-05-01", periods=90))
+df.attrs = et.forcing.site_attrs(lat_deg=51.0, lon=13.6, elevation=300.0)   # stores lat in radians
+
+et.catalogue(needs=set(df) | set(df.attrs))            # the 30 methods that run on this table
+et.info("pm_fao56")                                    # inputs, units, time step, how to call it
+eto = et.PET("pm_fao56").predict(df)                   # reference ET [mm/d], a Series
+eta = et.Pipeline(et.PET("pm_fao56"), et.AET("lascam")).predict(df)        # ET0 -> soil-water bucket -> ETa
+eto_hourly = et.downscale.to_subdaily(eto, 51.0, 13.6, "1h", utc_offset=1)  # daily -> hourly, sum kept
+```
+
+`et.catalogue(kind="AET", timestep="half-hourly")` filters by kind and time step; `et.AET(...).fit(X, y)`
+calibrates free parameters against observations.
+
+**Demo app:** `streamlit run app/etkit_app.py` (ICOS demo, and ET0/ETa for your own CSV; see [app/README.md](app/README.md)).
+
+## Units and conventions
+
+| quantity | unit / rule |
+|:--|:--|
+| ET, PET, E, T, Ei | rate in **mm d-1** at every time step; sub-daily values are rates too (mm per half-hour = rate / 48) |
+| radiation rs, rn, g | **MJ m-2 d-1**; sub-daily: rate equivalent, W m-2 × 0.0864 |
+| precipitation | mm d-1 (daily total); sub-daily readers return a rate (mm per half-hour × 48) |
+| temperature, humidity | °C; rh in %, ea in kPa. **If both rh and ea are given, pyet methods use ea.** |
+| wind | m s-1 **at 2 m** (`et.forcing.wind_2m(u, z)`, FAO-56 eq. 47). Readers convert when the height is known and keep the measured value as `wind_z` (needed by TSEB-PT). Over tall canopies the 2 m value is a convention, not a physical wind. |
+| latitude | `lat` in **radians** (pyet convention); `site_attrs(lat_deg, ...)` converts, and degrees raise an error |
+| soil water swc | vol-% |
+| monthly methods (CR, Morton) | monthly **means** of the forcing, output in mm d-1 |
+| drought indices, Palmer | daily data (summed internally) or monthly **totals** in mm; monthly means trigger a warning |
+| sub-daily methods (STIC, TSEB-PT) | half-hourly data; average the output to days afterwards |
+
+A method's own requirements (e.g. Haude needs 14:00 values) are shown by `et.info(name)`;
+`et.PET`/`et.AET` warn when the data's time step does not match the method's.
+
+## Which method for my data?
+
+| your data | potential / reference ET | actual ET |
+|:--|:--|:--|
+| daily T only (+ latitude) | `hargreaves` (needs tmax, tmin), `oudin`, `thornthwaite` (monthly), `hamon` | bucket `Pipeline(PET, AET("lascam"))` if P is available; `budyko`/`fu` for long-term means |
+| daily T, RH, sunshine or radiation | `makkink`, `priestley_taylor`, `turc_wendling`, `haude_daily` (needs tmax, ea) | as above, plus CR methods (`szilagyi`, `morton_crae`) on **monthly means** |
+| full daily station (T, RH, radiation, wind) | `pm_fao56` (grass reference), `penman`, `pm_asce` | bucket models (calibrate `smax`), CR methods monthly, `fao56_dual_kc` for crops |
+| + precipitation, long record | — | drought indices: `compute_spi`, `compute_spei`, `compute_scpdsi`; `palmer_water_balance` |
+| + net radiation and fAPAR (vegetation) | — | `pt_jpl`, `pt_jpl_sm` (+ soil water), `pm_jpl` (biome), `tan2023` (+ PPFD, CO₂; weekly) |
+| half-hourly flux-tower data with longwave radiation | any daily method on daily means | `stic`, `tseb_pt` (surface temperature; tall forest is their hardest case) |
+| daily ET0 but hourly needed | `et.downscale.to_subdaily` (sun-shaped, daily total conserved) | same for ETa |
+
+ET0 is the demand of a **reference grass**. For other surfaces use crop coefficients
+(`partition.fao56_dual_kc`), a bucket model calibrated to your surface, or the vegetation models.
 
 ## Methods
 
@@ -72,7 +161,7 @@ $^a$ $T_{max}$ and $T_{min}$ can also be provided. $^b$ $RH_{max}$ and $RH_{min}
 | McNaughton-Black | `mcnaughton_black` | imposed (forest) ET | T, RH, r_s | McNaughton & Black (1973) |
 | Brutsaert-Stricker (AA) | `brutsaert_stricker` | ETact, advection-aridity CR | T, RH, R, u2, Lat., El. | Brutsaert & Stricker (1979) |
 | Granger-Gray | `granger_gray` | ETact, generalised Penman | T, RH, R, u2, Lat., El. | Granger & Gray (1989) |
-| Bucket models | `aet.bucket.evap_1` … `evap_23`, `et.AET("lascam")` (= evap_19); names and ranks in `et.aet.bucket.catalogue()` | ETact, MARRMoT stress functions with a single-store water balance | P, PET | Knoben et al. (2019); Burns et al. (2026) |
+| Bucket models | `et.AET("lascam")` (= evap_19), `et.Pipeline(et.PET(...), et.AET(...))`; names and ranks in `et.aet.bucket.catalogue()`. The functions `aet.bucket.evap_1` … `evap_23` are flux functions f(S, Smax, Ep), used inside `aet.bucket.bucket` | ETact, MARRMoT stress functions with a single-store water balance | P, PET | Knoben et al. (2019); Burns et al. (2026) |
 | Budyko curves | `aet.budyko.budyko`, `aet.fu`, `aet.choudhury_yang`, `aet.turc_pike`, `aet.zhang` | long-term ETact | P, PET | Budyko (1974); Fu (1981); Choudhury (1999); Zhang et al. (2001) |
 | Stress factors | `aet.fao56_ks`, `aet.feddes` | ET reduction 0…1 | depletion / pressure head | Allen et al. (1998); Feddes et al. (1978) |
 | FAO-56 dual Kc | `partition.fao56_dual_kc` | E + T with surface and root-zone balance | ETo, P, Kcb, u2, RHmin | Allen et al. (1998) |
@@ -100,7 +189,9 @@ from etkit.indices import compute_spei
 
 df = et.forcing.dwd.daily("Chemnitz", start="1991-01-01")  # DWD open data, wind converted to 2 m
 eto = et.forcing.call(et.pm_fao56, df)
-eta = et.forcing.call(et.szilagyi, df)  # CR methods are meant for monthly means
+monthly = df.resample("MS").mean()
+monthly.attrs = df.attrs
+eta = et.forcing.call(et.szilagyi, monthly)  # CR methods: monthly means of the forcing, ET in mm/d
 spei3 = compute_spei(df.precip, eto, scale=3)
 ```
 
@@ -163,18 +254,10 @@ ET at ICOS DE-Tha (Tharandt), and analyses driver importance.
 | Function | Change | Reason |
 |:--|:--|:--|
 | `penman` | default `aw=2.626, bw=1.381` (pyet: `aw=1, bw=0.537`) | Penman (1948) wind function in SI units; the pyet default lacked the factor 2.626, so PET was about 23 % too low |
+| `haude` | docstring and registry: inputs must be 14:00 values; registry caveat; new `haude_daily` for daily data | daily means halve the vapour pressure deficit (−35 %) |
 
 Details in [docs/science.md](docs/science.md).
 
-
-### Finding a method
-
-```python
-et.catalogue()                                  # every method: inputs with units, time step, parameters, output
-et.catalogue(kind="AET", timestep="half-hourly")
-et.catalogue(needs={"tmean", "rh", "rs", "wind", "elevation", "lat"})   # what runs on my data?
-et.info("tseb_pt")                              # one method: inputs, units, time step, how to call it
-```
 
 ## Examples and documentation
 
@@ -200,15 +283,37 @@ interactive plotly figures and exercises:
 
 Sources (readable jupytext scripts) and the build command are in `docs/examples/src`.
 
-The example notebooks in `docs/examples` come from pyet and have been switched to `import etkit`.
+Notebooks 01–10 started from pyet's examples and were rewritten; 11–13 are new.
 
 ```python
 import etkit as et
 et.pm_fao56(tmean, wind, rn=rn, tmax=tmax, tmin=tmin, rh=rh, elevation=elevation)
 ```
 
-pyet is compatible with both `pandas.Series` and `xarray.DataArray`, so point and gridded data work alike.
+The pyet methods accept both `pandas.Series` and `xarray.DataArray` (point and gridded data); most
+ETkit additions (`aet`, `partition`, `indices`, `downscale`) are pandas-only.
 Most pyet methods are benchmarked against FAO-56 (Allen et al., 1998), McMahon et al. (2013) and Schrödter (1985).
+
+## Data and licences
+
+- **ETkit** is MIT-licensed (inherited from pyet). Re-implemented from publications, with code read
+  only to check the equations: PT-JPL, PT-JPL-SM and PM-JPL (MOD16 parameter table) follow the JPL
+  reference code (Apache-2.0, github.com/JPL-Evapotranspiration-Algorithms); STIC follows Mallick et al.
+  (2014, 2015) (the STIC-JPL code has no licence and was not copied); TSEB-PT follows Norman et al. (1995)
+  and Kustas & Norman (1999) (pyTSEB is GPL-3 and was not used); the bucket stress functions follow
+  MARRMoT (Knoben et al. 2019) as equations.
+- **DWD** open data (Climate Data Center): CC BY 4.0, cite DWD as the source.
+- **ICOS** data (CC BY 4.0, download after accepting the licence at https://data.icos-cp.eu; files go to
+  `docs/examples/data/`, which git ignores). Cite:
+  - Bernhofer, C., Eichelmann, U., Gruenwald, T., Hehn, M., Mauder, M., Moderow, U., Prasse, H. (2026).
+    ETC L2 Fluxes from Tharandt, 2019-12-31–2026-08-31, ICOS RI, https://hdl.handle.net/11676/F22igefE9VGd6NvMWEEUpbUS;
+    ETC L2 Meteosens from Tharandt, https://hdl.handle.net/11676/T6BDB6vk1ebUqqW-LmokEqgD
+    (ICOS ETC L2 INTERIM release 2026-2, https://doi.org/10.18160/JX1S-VXZQ).
+  - Schmidt, M., Bagheri, S., Becker, N., Dolfus, D., Esser, O., Graf, A., Haustein, A., Kettler, M., Kummer, S.,
+    Mattes, J. (2026). ETC L2 Fluxnet (half-hourly) from Selhausen Juelich, 2018-12-31–2026-08-31, ICOS RI,
+    https://hdl.handle.net/11676/Lq3pJflCf5HZs-gm-b-W03q9.
+- References of all methods: `docs/etkit_references.bib` (ETkit additions) and pyet's Zotero library
+  (downloaded by `docs/conf.py`); `et.info(name)` lists the keys.
 
 ## Citing
 

@@ -118,7 +118,7 @@ def _psi(zeta):
     return psi_m, psi_h
 
 
-def tseb_pt(tsurf, tmean, rh, wind, rn, lai, canopy_height, wind_height, temp_height=None, fg=1.0, alpha=1.26,
+def tseb_pt(tsurf, tmean, rh, wind_z, rn, lai, canopy_height, wind_height, temp_height=None, fg=1.0, alpha=1.26,
             leaf_width=0.05, clumping=1.0, pressure=None, elevation=0.0, n_iter=10, full=False):
     """TSEB-PT actual ET [mm d-1 rate], series resistances (:cite:t:`kustas_evaluation_1999`).
 
@@ -137,7 +137,7 @@ def tseb_pt(tsurf, tmean, rh, wind, rn, lai, canopy_height, wind_height, temp_he
 
     Parameters
     ----------
-    tsurf, tmean [°C]; rh [%]; wind [m s-1] at ``wind_height`` (not 2 m); rn [MJ m-2 d-1 rate];
+    tsurf, tmean [°C]; rh [%]; wind_z [m s-1] at ``wind_height`` (not 2 m); rn [MJ m-2 d-1 rate];
     lai [-]; canopy_height h [m]; wind_height, temp_height: measurement heights [m]
     (temp_height defaults to wind_height); leaf_width s [m]; clumping Ω.
     full: DataFrame with ET, T (canopy), Es (soil), Tc, Ts, alpha_final.
@@ -148,7 +148,7 @@ def tseb_pt(tsurf, tmean, rh, wind, rn, lai, canopy_height, wind_height, temp_he
     idx = getattr(tmean, "index", None)
     ta = np.asarray(tmean, float) + 273.15
     trad = np.asarray(tsurf, float) + 273.15
-    u = np.maximum(np.asarray(wind, float), 0.5)
+    u = np.maximum(np.asarray(wind_z, float), 0.5)
     rn_w = np.asarray(rn, float) / 0.0864
     lai = np.broadcast_to(np.asarray(lai, float), ta.shape)
     h = canopy_height
