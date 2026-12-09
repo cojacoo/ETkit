@@ -26,3 +26,4 @@ dist
 .venv/
 *.egg-info/
 docs/examples/data/ICOS*
+docs/examples/data/EUF_*

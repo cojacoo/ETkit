@@ -318,6 +318,16 @@ Most pyet methods are benchmarked against FAO-56 (Allen et al., 1998), McMahon e
   - Schmidt, M., Bagheri, S., Becker, N., Dolfus, D., Esser, O., Graf, A., Haustein, A., Kettler, M., Kummer, S.,
     Mattes, J. (2026). ETC L2 Fluxnet (half-hourly) from Selhausen Juelich, 2018-12-31–2026-08-31, ICOS RI,
     https://hdl.handle.net/11676/Lq3pJflCf5HZs-gm-b-W03q9.
+- **Daily flux data in this repository** (`docs/examples/data/flux/*.parquet`, read with `pd.read_parquet`, needs
+  `pip install -e .[data]`): derived from ICOS FLUXNET products (CC BY 4.0; aggregated to daily values, subset of
+  variables). The citation is in `df.attrs["citation"]`. Cite:
+  - Bernhofer, C., Eichelmann, U., Gruenwald, T., Hehn, M., Mauder, M., Moderow, U., Prasse, H. (2026). Fluxnet
+    Product from Tharandt, 1995-12-31–2026-12-31, FLUXNET, https://hdl.handle.net/11676/agkg4IjFOYwLc3QUQilHQETb
+  - Ardo, J., Fensholt, R., Tagesson, T. (2026). Fluxnet Product from Dahra, 2010–2022, FLUXNET,
+    https://hdl.handle.net/11676/D_q9W5eZjB6M9xzA7wvFGqfm
+  - Schmidt, M., Bagheri, S., Becker, N., Dolfus, D., Esser, O., Graf, A., Haustein, A., Kettler, M., Kummer, S.,
+    Mattes, J. (2026). Fluxnet Product from Selhausen Juelich, 2010-12-31–2025-12-31, FLUXNET,
+    https://hdl.handle.net/11676/DF9wgec1dJdE4eC5Mogcrwvs
 - References of all methods: `docs/etkit_references.bib` (ETkit additions) and pyet's Zotero library
   (downloaded by `docs/conf.py`); `et.info(name)` lists the keys.
 

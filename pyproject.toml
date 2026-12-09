@@ -53,6 +53,7 @@ testpaths = ["tests"]
 
 [project.optional-dependencies]
 ml = ["scikit-learn"]
+data = ["pyarrow"]
 meteostat = ["meteostat"]
 rtd = [
     "sphinx-autodoc-typehints",

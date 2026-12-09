@@ -1253,3 +1253,53 @@ Slope of ET/PT below 6.1 vol-% (tower 0.22 per vol-% in 2024–26); buckets cali
 
 One site carries the result. A correlation with soil water in the top metre cannot separate it from
 unmeasured stores, and ET also draws the soil down. Next: DE-Tha 1996–2026 and SN-Dhr.
+
+## Soil-water gate on the long records (2026-12-10)
+
+Five FLUXNET products [fluxnet_tha_2026, fluxnet_dhr_2026, fluxnet_rus_2026, fluxnet_aws_2026,
+fluxnet_amo_2026], daily, days with < 0.5 mm rain (also the day before) and ≥ 50 % measured LE.
+Reference: Priestley-Taylor with measured Rn. **This section supersedes the DE-Tha numbers of 2026-12-09
+as evidence beyond 2019–2025.**
+
+| site | water measure | threshold (5–95 %) | skill in unseen years | verdict |
+|:--|:--|:--|--:|:--|
+| SN-Dhr, Sahel, all year, 11 years | level 1 [vol-%] | 7.7 (6.8–8.3) | 0.42 | **gate** |
+| SN-Dhr, Jul–Oct only (uncorrected ET) | level 1 | 6.9 (5.9–8.1) | 0.41 | **gate** |
+| DE-RuS, crop, 15 years | level 1 | 11.2 (10.0–15.4) | 0.16 | gate, weaker (one sensor level) |
+| DE-Tha 2019–2025 | level 2 | 6.3 (5.9–6.5) | 0.30 | **gate** |
+| DE-Tha 1997–2017 | level 2 | 12.4 (7.8–18.5) | 0.02 | not shown |
+| UK-AMo, peat, 6 years | levels 1–4 | – | < 0 | no gate, as expected where it is wet |
+| CH-Aws, alpine, Makkink as reference | level 1 | – | 0.00 | no gate found, weak data |
+
+- **DE-Tha's soil water is not one record.** The May–Sep median of level 2 drops from 12–23 to 5–6 vol-%
+  in 2019, when the sensor set-up changed; a drift from 2007 to 2013 is also likely. Pooled results over
+  1996–2026 are meaningless and no pooled threshold is given. The 1997–2017 result can mean no gate or
+  a bad sensor.
+- **Sensor-free check at DE-Tha:** median June–August ET/PT is 0.37 in 2003, 0.45 in 2015, 0.43 in 2018,
+  0.32 in 2020, 0.43 in 2022 and 0.44 in 2025, against 0.55–0.80 in most other years. With rain of the
+  previous 90 days as water measure the gate has skill 0.16 over 31 years, 0.08 in 1997–2017 and 0.11 in
+  2019–2025: water matters in the drought years, also before 2019.
+- **SN-Dhr, the clearest case:** January–May, Rn 3.6–7.1 MJ m-2 d-1 and VPD 2.7–3.5 kPa, yet ET is only
+  0.2–0.3 mm/d; September, with Rn 10.2 and the *lowest* VPD (1.0 kPa), gives 3.7 mm/d. Demand and ET run
+  opposite. The gate includes the vegetation: grass grows and dies with the water.
+
+Controls on either side (threshold from odd years, partial correlations in even years, month means
+removed, 5–95 % month bootstrap):
+
+| | water, below | water, above | energy, below | energy, above |
+|:--|:--|:--|:--|:--|
+| SN-Dhr (all year) | 0.32 [0.12, 0.50] | −0.03 [−0.19, 0.17] | 0.46 [0.35, 0.58] | 0.76 [0.60, 0.83] |
+| DE-RuS | 0.50 [0.29, 0.60] | −0.25 [−0.42, 0.09] | 0.53 [0.37, 0.64] | 0.60 [0.50, 0.65] |
+
+At SN-Dhr within July–October the water effect below the threshold is 0.15 [−0.01, 0.39], not clear.
+
+### Data decisions
+
+- **Dropped:** CH-Aws (no net radiation except half of 2010–11) and UK-AMo (no energy-balance-corrected LE,
+  soil water 2014–2019 only). Proposed instead: IT-Tor (2160 m) and FR-FBn (Mediterranean, windy). Their
+  station metadata list four-component radiation, soil heat flux and soil water; completeness over the
+  years can only be seen in the files.
+- **Parquet:** `docs/examples/src/flux_to_parquet.py` writes daily files for the usable sites to
+  `docs/examples/data/flux/` (3 sites, 2.5 MB, from 484 MB of zips). Citation and licence are in `df.attrs`.
+  Values are means of all half-hours, gap-filled ones included; `le_measured` gives the measured share.
+- The portal lists Tagesson, Merbold and Coyle twice; the duplicates were removed from the BibTeX.
