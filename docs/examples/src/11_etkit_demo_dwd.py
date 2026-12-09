@@ -557,9 +557,9 @@ widgets.interact(explore, method=widgets.Dropdown(options=pet_names + BUCKET_MET
 # ## 13 Eddy covariance: ICOS DE-Tha (Tharandt), optional
 #
 # AMBAV is a model; eddy covariance measures ET. ICOS DE-Tha is a spruce forest about 25 km SW of
-# Dresden (50.96° N, 13.57° E, 388 m). Put the two ICOS ETC L2 interim files into `docs/examples/data/`:
-# - `ICOSETC_DE-Tha_FLUXES_INTERIM_L2.zip`
-# - `ICOSETC_DE-Tha_METEOSENS_INTERIM_L2.zip`
+# Dresden (50.96° N, 13.57° E, 388 m). Download the two ICOS ETC L2 interim zips into `docs/examples/data/` and run `src/icos_zip_to_parquet.py`:
+# - `ICOSETC_DE-Tha_FLUXES_INTERIM_L2.parquet`
+# - `ICOSETC_DE-Tha_METEOSENS_INTERIM_L2.parquet`
 #
 # `et.forcing.icos.etc_l2` builds daily forcing from the tower meteorology. Observed ET comes from
 # LE, gap-filled from the mean diurnal course. `et_obs_ebc` also closes the energy balance
@@ -572,8 +572,8 @@ widgets.interact(explore, method=widgets.Dropdown(options=pet_names + BUCKET_MET
 # https://doi.org/10.18160/JX1S-VXZQ
 
 # %%
-FLX = DATA / "ICOSETC_DE-Tha_FLUXES_INTERIM_L2.zip"
-MET = DATA / "ICOSETC_DE-Tha_METEOSENS_INTERIM_L2.zip"
+FLX = DATA / "ICOSETC_DE-Tha_FLUXES_INTERIM_L2.parquet"
+MET = DATA / "ICOSETC_DE-Tha_METEOSENS_INTERIM_L2.parquet"
 HAVE_ICOS = FLX.exists() and MET.exists()
 if HAVE_ICOS:
     tha = et.forcing.icos.etc_l2(FLX, MET, 50.962597, 13.565333, 388.0, wind_height=42.0).loc["2021":"2026-08"]
@@ -638,7 +638,7 @@ if HAVE_ICOS:
 #   https://hdl.handle.net/11676/Lq3pJflCf5HZs-gm-b-W03q9
 
 # %%
-RUS = DATA / "ICOSETC_DE-RuS_FLUXNET_FLUXMET_HH_2019-2026_v1.3_r1.zip"
+RUS = DATA / "ICOSETC_DE-RuS_FLUXNET_FLUXMET_HH_2019-2026_v1.3_r1.parquet"
 TOWER_DRIVERS = DRIVERS + ["swc"]                 # the towers also measure soil water content
 towers = {}
 if HAVE_ICOS:

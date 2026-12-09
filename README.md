@@ -310,7 +310,9 @@ Most pyet methods are benchmarked against FAO-56 (Allen et al., 1998), McMahon e
   MARRMoT (Knoben et al. 2019) as equations.
 - **DWD** open data (Climate Data Center): CC BY 4.0, cite DWD as the source.
 - **ICOS** data (CC BY 4.0, download after accepting the licence at https://data.icos-cp.eu; files go to
-  `docs/examples/data/`, which git ignores). Cite:
+  `docs/examples/data/`, which git ignores). Then run `python docs/examples/src/icos_zip_to_parquet.py` (needs
+  `pip install -e .[data]`): it turns each zip into a half-hourly Parquet file of about a third of the size, with
+  the citation in `df.attrs["citation"]`, and the zip can be deleted. The notebooks read the Parquet files. Cite:
   - Bernhofer, C., Eichelmann, U., Gruenwald, T., Hehn, M., Mauder, M., Moderow, U., Prasse, H. (2026).
     ETC L2 Fluxes from Tharandt, 2019-12-31–2026-08-31, ICOS RI, https://hdl.handle.net/11676/F22igefE9VGd6NvMWEEUpbUS;
     ETC L2 Meteosens from Tharandt, https://hdl.handle.net/11676/T6BDB6vk1ebUqqW-LmokEqgD

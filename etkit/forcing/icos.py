@@ -56,7 +56,12 @@ def fluxnet(path, lat_deg=None, lon=None, elevation=None, le="LE_F_MDS"):
 
 
 def _read_nested(path, usecols):
-    """CSV from a plain file, a zip, or an ICOS download zip that wraps a zip."""
+    """Table from a CSV, a Parquet file, a zip, or an ICOS download zip that wraps a zip."""
+    if str(path).endswith(".parquet"):
+        import pyarrow.parquet as pq
+        cols = [c for c in pq.read_schema(path).names if c in usecols]
+        df = pd.read_parquet(path, columns=cols)
+        return df.astype({c: "float64" for c in cols if not c.startswith("TIMESTAMP")})
     if not str(path).endswith(".zip"):
         return pd.read_csv(path, usecols=lambda c: c in usecols, na_values=[-9999])
     z = zipfile.ZipFile(path)

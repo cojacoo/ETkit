@@ -34,8 +34,8 @@ The last two are *instantaneous* models: they run on half-hours (section 6) and 
 # ## 1 Your choices
 
 # %%
-ICOS_FLUXES = DATA / "ICOSETC_DE-Tha_FLUXES_INTERIM_L2.zip"
-ICOS_METEO = DATA / "ICOSETC_DE-Tha_METEOSENS_INTERIM_L2.zip"
+ICOS_FLUXES = DATA / "ICOSETC_DE-Tha_FLUXES_INTERIM_L2.parquet"
+ICOS_METEO = DATA / "ICOSETC_DE-Tha_METEOSENS_INTERIM_L2.parquet"
 SITE = dict(lat_deg=50.962597, lon=13.565333, elevation=388.0, wind_height=42.0)
 PERIOD = ("2021-01-01", "2026-08-31")
 CALIBRATION = ("2021-01-01", "2023-12-31")   # PT-JPL's alpha is fitted here, tested on the rest

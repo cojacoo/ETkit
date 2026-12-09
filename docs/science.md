@@ -1326,3 +1326,9 @@ Same method, June–September, files [fluxnet_tor_2026, fluxnet_fbn_2026].
   ordering, not a test.
 - The portal's column list for a file is only a preview (it omits soil water even where present), and the station
   metadata list sensors, not the file's content. Availability is known only after download.
+
+### Half-hourly data as Parquet (2026-12-10)
+
+`docs/examples/src/icos_zip_to_parquet.py` turned the 12 ICOS zips (1.2 GB) into Parquet (0.4 GB). Every kept value was
+compared with the zip (relative tolerance 1e-6, float32). Left out: the USTAR-threshold and uncertainty variants of NEE,
+RECO and GPP. They can only be had by downloading again (handles in each file's `df.attrs["citation"]`).

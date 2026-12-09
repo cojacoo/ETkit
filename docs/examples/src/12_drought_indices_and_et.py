@@ -43,8 +43,8 @@ AWC = 100                               # AWC used in the main figures [mm]
 AET_MODELS = ["szilagyi", "morton_crae", "lascam"]   # AET models for the Palmer and ESI checks
 
 # --- measurements for the checks (ICOS DE-Tha) ------------------------------------------
-ICOS_FLUXES = DATA / "ICOSETC_DE-Tha_FLUXES_INTERIM_L2.zip"
-ICOS_METEO = DATA / "ICOSETC_DE-Tha_METEOSENS_INTERIM_L2.zip"
+ICOS_FLUXES = DATA / "ICOSETC_DE-Tha_FLUXES_INTERIM_L2.parquet"
+ICOS_METEO = DATA / "ICOSETC_DE-Tha_METEOSENS_INTERIM_L2.parquet"
 CHECK = ("2021-01-01", "2026-08-31")    # period with ICOS data
 SWC_LEVEL = "swc_mean"                  # mean of the four levels, or swc_level1 (shallowest) … swc_level4 (deepest)
 MIN_DAYS = 15                           # valid days needed for a monthly value
