@@ -103,7 +103,7 @@ A method's own requirements (e.g. Haude needs 14:00 values) are shown by `et.inf
 | daily T only (+ latitude) | `hargreaves` (needs tmax, tmin), `oudin`, `thornthwaite` (monthly), `hamon` | bucket `Pipeline(PET, AET("lascam"))` if P is available; `budyko`/`fu` for long-term means |
 | daily T, RH, sunshine or radiation | `makkink`, `priestley_taylor`, `turc_wendling`, `haude_daily` (needs tmax, ea) | as above, plus CR methods (`szilagyi`, `morton_crae`) on **monthly means** |
 | full daily station (T, RH, radiation, wind) | `pm_fao56` (grass reference), `penman`, `pm_asce` | bucket models (calibrate `smax`), CR methods monthly, `fao56_dual_kc` for crops |
-| + precipitation, long record | — | drought indices: `compute_spi`, `compute_spei`, `compute_scpdsi`; `palmer_water_balance` |
+| + precipitation, long record | — | drought indices: `compute_spi`, `compute_spei`, `compute_scpdsi`, `edi`; `palmer_water_balance`; + soil water (, fAPAR): `compute_cdi` |
 | + net radiation and fAPAR (vegetation) | — | `pt_jpl`, `pt_jpl_sm` (+ soil water), `pm_jpl` (biome), `tan2023` (+ PPFD, CO₂; weekly) |
 | half-hourly flux-tower data with longwave radiation | any daily method on daily means | `stic`, `tseb_pt` (surface temperature; tall forest is their hardest case) |
 | daily ET0 but hourly needed | `et.downscale.to_subdaily` (sun-shaped, daily total conserved) | same for ETa |
@@ -171,10 +171,16 @@ $^a$ $T_{max}$ and $T_{min}$ can also be provided. $^b$ $RH_{max}$ and $RH_{min}
 | Interception | `partition.gash`, `partition.rutter` | Ei | P (, Ep) | Gash et al. (1995); Rutter et al. (1971) |
 | Snow sublimation | `partition.kuzmin` | E from snow | T, u, ea | Kuzmin (1953) |
 | Palmer water balance | `indices.palmer_water_balance` | the bucket inside scPDSI (AET, runoff, storage); `evaporation="two_stage"` (also in `compute_scpdsi`) limits the surface layer to stage 1 (9 mm) + the stage-2 rate e2 | P, PET, AWC (, e2) | Palmer (1965); Shokri & Or (2011) |
+| CDI-v2 (European Drought Observatory) | `indices.compute_cdi` (`cdi` for own anomalies) | combined drought stage 0–6 per dekad | P, soil water (, fAPAR) | Cammalleri et al. (2021); Sepulcre-Canto et al. (2012) |
+| Australian CDI | `indices.percentile_cdi` | combined drought index | P, soil water, PET (, fAPAR/NDVI) | Guillory et al. (2023) |
+| MSDI | `indices.msdi` | joint P + soil-water drought index | P, soil water | Hao & AghaKouchak (2014) |
+| Standardised index of any variable (soil water, SGI groundwater, streamflow) | `indices.standardized` | rank-based drought index | the variable | Bloomfield & Marchant (2013) |
+| EDI | `indices.edi` | daily drought index | P | Byun & Wilhite (1999) |
+| Drought events (start, duration, severity) | `indices.events` | table of events | any index | McKee et al. (1993) |
 | RDI, EDDI, ESI, aridity index | `indices.rdi`, `eddi`, `esi`, `aridity_index` | drought / aridity index | P, PET (, AET) | Tsakiris & Vangelis (2005); Hobbins et al. (2016); Anderson et al. (2011); UNEP (1992) |
 | scPDSI | `indices.compute_scpdsi` | drought index | P, PET | Wells et al. (2004) |
 | SPI | `indices.compute_spi` | drought index | P | McKee et al. (1993) |
-| SPEI | `indices.compute_spei` | drought index | P, PET | Vicente-Serrano et al. (2010) |
+| SPEI (Pearson III, gamma or log-logistic) | `indices.compute_spei` | drought index | P, PET | Vicente-Serrano et al. (2010); Beguería et al. (2014) |
 
 
 ### Forcing data
@@ -278,7 +284,7 @@ interactive plotly figures and exercises:
 | 09 | PET from a climate projection: which methods are possible |
 | 10 | reproducing the pyet paper (benchmark, Europe grid, hindcast, projections) |
 | 11 | all ETkit methods at a DWD station; evaluation at daily and annual scale and their integration; driver importance; ICOS DE-Tha; driver importance and interactions per time scale for all models; scale transition from half-hours to seasons at ICOS DE-Tha and DE-RuS |
-| 12 | drought indices and the ET model inside them: SPEI/scPDSI with 9 PET methods (DWD Dresden-Klotzsche 1991–2026), Palmer's internal ET and storage, ESI; checked against measured soil water and eddy-covariance ET at ICOS DE-Tha |
+| 12 | drought indices and the ET model inside them: SPEI/scPDSI with 9 PET methods (DWD Dresden-Klotzsche 1991–2026), Palmer's internal ET and storage, ESI, combined indicators (CDI, MSDI); checked against measured soil water and eddy-covariance ET at ICOS DE-Tha |
 | 13 | ET from vegetation physiology and surface temperature at ICOS DE-Tha: PT-JPL, PT-JPL-SM, MOD16, Tan et al. (2023), STIC, TSEB-PT; fAPAR from PAR sensors, half-hourly models aggregated, calibrated vs uncalibrated |
 
 Sources (readable jupytext scripts) and the build command are in `docs/examples/src`.

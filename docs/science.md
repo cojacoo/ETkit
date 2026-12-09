@@ -1078,3 +1078,65 @@ documentation, ran the workflows, answered each other's reports and agreed on a 
 - PLAN.md layout/API sections are outdated.
 - Caveats that live only in this log should move into the docstrings: Granger-Gray constants, Feddes
   defaults, Kuzmin wind height, `shokri_or` factor 4, SPEI Pearson III, index NaN filling.
+
+## Drought indicators: screening and additions (2026-12-09)
+
+### Screening
+
+Sources: PyDRGHT (github.com/TerziTB/PyDRGHT, MIT), climate_indices 3.2
+(github.com/monocongo/climate_indices, BSD-3), the JRC list of EDO/GDO indicators, and the Australian
+DroughtMonitor script (github.com/Laura-Guillory/DroughtMonitor, no licence file). Formulas were
+written anew from the papers; no code was copied.
+
+| indicator | source | decision |
+|:--|:--|:--|
+| CDI-v2 [cammalleri_revision_2021] | EDO | **added**: `compute_cdi`, `cdi` |
+| Australian CDI [guillory_drought_2023] | DroughtMonitor | **added**: `percentile_cdi` |
+| MSDI, empirical [hao_nonparametric_2014] | PyDRGHT | **added**: `msdi` |
+| SSMI, SGI, SSFI [bloomfield_analysis_2013] | PyDRGHT | **added** as one rank-based function, `standardized` |
+| EDI [byun_objective_1999] | climate_indices | **added**: `edi` |
+| drought events (run theory) [mckee_relationship_1993] | PyDRGHT | **added**: `events` |
+| log-logistic SPEI [begueria_standardized_2014] | PyDRGHT | **added**; Pearson III stays the default |
+| SMA, fAPAR anomaly | EDO | covered by `dekadal_anomaly` |
+| SPI, SPEI, scPDSI, EDDI, RDI | both packages | already in ETkit |
+| PNI, RAI, CZI, deciles | PyDRGHT | not added: precipitation only, superseded by SPI |
+| copula MSDI, TSDI, frequency analysis | PyDRGHT | not added: many parameters for short site records |
+| LFI (low flow) | EDO | not added: ETkit has no discharge |
+| HCWI (heat and cold waves) | EDO | not added: the factsheet with its definition is offline (404) |
+| RDrI-Agri, seasonal forecast | EDO/GDO | not added: need exposure data or forecasts |
+| fire, flood, energy indices | climate_indices | not added: out of scope |
+
+### CDI-v2: choices
+
+- The stage table is Fig. 4 of the paper (an image), read by eye and tested cell by cell for every
+  previous stage.
+- The paper leaves three points open:
+  - after 4 dekads of temporary recovery, ETkit gives the stage that a full return to normal would give;
+  - a dekad uses the SPI of its own month (hindsight); `spi_lag=1` gives the real-time version;
+  - dekads with missing input are NaN and the event continues after the gap.
+- Soil moisture: EDO converts it to the SMI first. If wilting point and field capacity are constant, the
+  SMI is linear in soil water and the z-score is unchanged, so ETkit takes soil water directly.
+- Only dry precipitation can start an event. Heat-driven droughts are found late or not at all.
+
+### Checks
+
+- **EDI** against climate_indices 3.2 (40 synthetic years): r ≥ 0.999, largest difference 0.09. The
+  remaining difference comes from the 5-day smoothing of the mean, which is in the paper and not in theirs.
+- **Log-logistic SPEI** against PyDRGHT's parameter formulas: identical to 1e-12.
+- **CDI, Dresden-Klotzsche 1991–2026** (soil water from the calibrated lascam bucket, no fAPAR):
+  April–October dekads in drought: 2003 100 %, 2020 90 %, 2019 and 1992 71 %, 2022 and 2023 62 %. 2015 is
+  not detected.
+- **CDI, DE-Tha 2021–2026** (measured soil water and fAPAR): 2022 gives watch in May and alert from June
+  to September. Alerts in wet winters and into summer 2023 are artefacts: fAPAR of an evergreen canopy
+  barely varies, so its z-score shows noise and drift of one sensor; the baseline is 5–6 years. The CDI
+  is **not validated** at this site.
+- **Correlation with the measured soil-water anomaly at DE-Tha:** SPEI-3 (log-logistic) 0.61, SPI-3 0.59,
+  EDI 0.52, percentile CDI 0.47, MSDI 0.31, bucket storage alone 0.29. The two combined indices that use
+  the bucket inherit its weakness.
+
+### Bugs fixed (inherited from the course code)
+
+- **SPI and SPEI filled missing precipitation with 0**, so a data gap became a drought: one missing June
+  turned SPI-3 from −0.67 into −2.82. Every window that contains a missing month is now NaN.
+- **Gamma SPI was NaN in months with exactly zero rain**, the driest case. It is now the probability of zero.
+- Still open: scPDSI and `palmer_water_balance` need complete series and still fill gaps with 0.

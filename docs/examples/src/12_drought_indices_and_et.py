@@ -319,7 +319,108 @@ pd.DataFrame({"r with observed ESI": esi.corr()["observed (tower ET / PET)"],
               "r with soil-water anomaly": esi.apply(lambda s: corr_with(s, sm_anomaly))}).round(2)
 
 # %% [markdown]
-# ## 9 Synthesis: which index variant tracks the measured soil water?
+# ## 9 Combined indicators: precipitation, soil water and vegetation together
+#
+# Drought moves through a chain: rain fails, the soil dries, the vegetation suffers. The **Combined
+# Drought Indicator** of the European Drought Observatory (CDI-v2, Cammalleri et al. 2021) follows it
+# every dekad (10 days):
+#
+# | stage | condition |
+# |:--|:--|
+# | 1 watch | rain dry: SPI-3 < −1 or SPI-1 < −2 |
+# | 2 warning | rain dry and soil water dry: z < −1 |
+# | 3 alert | rain dry and vegetation stressed: fAPAR z < −1 |
+# | 4 full recovery | all normal again |
+# | 5, 6 temporary recovery | soil water (5) or fAPAR (6) back above −1, but still below 0 |
+#
+# Only dry rain can *start* an event. Once started, dry soil or stressed vegetation keeps it going.
+#
+# ### 9.1 At the tower, from measurements
+#
+# SPI from the long DWD record; soil water and fAPAR measured at DE-Tha.
+
+# %%
+STAGE_COLORS = {"no drought": "#e8e8e8", "watch": "#ffe600", "warning": "#ffa500", "alert": "#e60000",
+                "full recovery": "#9ff0d8", "temporary soil-moisture recovery": "#d9b84a", "temporary fAPAR recovery": "#e88080"}
+
+def stage_chart(c, title):
+    """Dekads as tiles, one row per year."""
+    d = c.dropna(subset="cdi")
+    codes = {v: k for k, v in et.indices.CDI_CLASSES.items()}
+    dekad = (d.index.month - 1) * 3 + (d.index.day - 1) // 10
+    grid = d.assign(year=d.index.year, dekad=dekad).pivot(index="year", columns="dekad", values="cdi").reindex(columns=range(36))
+    steps = [(x, col) for name, col in STAGE_COLORS.items() for x in (codes[name] / 7, (codes[name] + 1) / 7)]
+    steps = sorted(steps, key=lambda t: t[0])
+    fig = go.Figure(go.Heatmap(z=grid, x=grid.columns / 3 + 1, y=grid.index, zmin=-0.5, zmax=6.5, colorscale=steps, xgap=1, ygap=1,
+                               colorbar=dict(tickvals=list(range(7)), ticktext=list(et.indices.CDI_CLASSES.values()))))
+    fig.update_layout(title=title, xaxis=dict(title="month", dtick=1), yaxis=dict(autorange="reversed", dtick=1), height=200 + 22 * len(grid))
+    return fig
+
+fapar = tha.fapar.rolling(15, center=True, min_periods=5).median()     # one below-canopy sensor is noisy
+swc_daily = tha.filter(like="swc_level").mean(axis=1, skipna=False)
+cdi_tha = et.indices.compute_cdi(X.precip, swc_daily, fapar)
+stage_chart(cdi_tha, "CDI at DE-Tha from measured soil water and fAPAR").show()
+cdi_tha.loc[DROUGHT[0]:DROUGHT[1]].round(2)
+
+# %% [markdown]
+# **What to look for**
+# - The dry summer 2022: watch in May, alert from June, recovery from late September. It skips the
+#   warning stage because fAPAR fell below −1 one dekad before the soil water did.
+# - Alerts in *winter*, with wet soil, are not drought. fAPAR of an evergreen forest hardly varies,
+#   so its z-score magnifies sensor noise and drift (one PAR sensor below the canopy): the
+#   nearly unbroken alert into summer 2023 should not be trusted. The CDI was made for
+#   satellite fAPAR over farmland; read it here from April to October.
+# - The baseline is only 5-6 years (EDO: 18-24). A z-score from 5 years cannot go below −1.8, and
+#   every series has its "driest of five" whether or not it was a drought.
+#
+# ### 9.2 The long record: does it find the known droughts?
+#
+# Without long fAPAR we use watch and warning only, with the soil water of the calibrated `lascam` bucket.
+# Central European droughts to look for: 2003, 2015, 2018-2020, 2022. Is one missing? A drought by
+# heat and evaporation is invisible to a trigger that only knows rain. Compare with SPEI.
+
+# %%
+bucket_run = et.registry.get("lascam").func(X.precip, pet_daily["pm_fao56"], full=True, **bucket.aet.params_)
+storage = pd.Series(np.asarray(bucket_run.storage), index=X.index)
+cdi_long = et.indices.compute_cdi(X.precip, storage)
+stage_chart(cdi_long, f"CDI without fAPAR, {site['name']}, soil water from the lascam bucket").show()
+share = cdi_long.cdi.isin([1, 2, 5]).where(cdi_long.cdi.notna())
+share = share[share.index.month.isin(range(4, 11))].astype(float)
+share.groupby(share.index.year).mean().sort_values(ascending=False).head(8).mul(100).round(0).rename("% of Apr-Oct dekads in drought").to_frame().T
+
+# %% [markdown]
+# ### 9.3 Other ways to combine, and drought events
+#
+# - **MSDI** (Hao & AghaKouchak 2014): the joint rank of precipitation and soil water.
+# - **Percentile CDI** (the Australian monitor, Guillory et al. 2023): weighted mean of the ranks of
+#   SPI-3, soil water, PET (inverted) and, if available, fAPAR.
+# - **EDI** (Byun & Wilhite 1999): daily, from precipitation only, recent rain counts most.
+# - `et.indices.events` turns any index into a list of droughts (McKee: below 0 and reaching −1).
+
+# %%
+combined = pd.DataFrame({
+    "MSDI (P + bucket)": et.indices.msdi(X.precip, storage),
+    "percentile CDI (P + bucket + PET)": et.indices.percentile_cdi(X.precip, storage, pet_daily["pm_fao56"]),
+    "EDI (monthly mean)": et.indices.edi(X.precip).resample("MS").mean(),
+    "bucket storage alone": et.indices.standardized(storage),
+    f"SPI-{SPEI_SCALE}": spi[SPEI_SCALE],
+    f"SPEI-{SPEI_SCALE}, log-logistic": et.indices.compute_spei(P, pet["pm_fao56"], scale=SPEI_SCALE, distribution="log-logistic"),
+})
+r_combined = combined.loc[ck].apply(lambda s: corr_with(s, sm_anomaly)).rename("r with measured soil-water anomaly")
+r_combined.sort_values(ascending=False).round(2).to_frame()
+
+# %%
+drought_events = et.indices.events(combined[f"SPEI-{SPEI_SCALE}, log-logistic"])
+drought_events.sort_values("severity", ascending=False).head(8).round({"severity": 1, "peak": 1})
+
+# %% [markdown]
+# **What to look for:** combining is not automatically better. At this site the MSDI and the percentile
+# CDI follow the measured soil water *less* well than plain SPI or SPEI, because they inherit the errors
+# of the bucket model, whose storage alone tracks it only weakly. A combined indicator needs good,
+# independent inputs. And with ~5 years of checks, differences below about 0.15 are ties.
+
+# %% [markdown]
+# ## 10 Synthesis: which index variant tracks the measured soil water?
 #
 # Every variant on two criteria: correlation with the measured soil-water anomaly (x) and the
 # minimum during the dry summer (y, more negative = more severe). Colour = index; the labels name

@@ -8,8 +8,8 @@ without numba:
 - scPDSI: self-calibrating Palmer Drought Severity Index :cite:p:`wells_self-calibrating_2004`,
   based on :cite:t:`palmer_meteorological_1965`.
 - SPI: :cite:t:`mckee_relationship_1993`.
-- SPEI: :cite:t:`vicente-serrano_multiscalar_2010`, fitted here with Pearson III
-  (L-moments) or gamma; the log-logistic fit of the original SPEI is not yet included.
+- SPEI: :cite:t:`vicente-serrano_multiscalar_2010`, fitted with Pearson III
+  (L-moments, default), gamma, or the log-logistic distribution of the original SPEI.
 
 Requires scipy.
 """
@@ -19,6 +19,7 @@ import math
 from math import exp, lgamma, pi, sqrt
 
 import numpy as np
+import scipy.special
 import scipy.stats
 
 _PDSI_MIN = -4.0
@@ -1329,6 +1330,7 @@ def _transform_gamma(values_2d, data_start_year, cal_start, cal_end):
 
     gamma_cdf = scipy.stats.gamma.cdf(v, a=alphas, scale=betas)
     probs = prob_zero + (1.0 - prob_zero) * gamma_cdf
+    probs = np.where(values_2d == 0, prob_zero, probs)   # a dry month is the driest case, not missing
 
     return scipy.stats.norm.ppf(probs)
 
@@ -1390,6 +1392,20 @@ def _transform_pearson(values_2d, data_start_year, cal_start, cal_end):
         result[:, m] = scipy.stats.norm.ppf(probs)
 
     return result
+
+
+def _transform_loglogistic(values_2d, data_start_year, cal_start, cal_end):
+    """Log-logistic fit per calendar month from unbiased L-moments (Beguería et al. 2014,
+    10.1002/joc.3887), written as generalised logistic; returns standard-normal scores."""
+    out = np.full(values_2d.shape, np.nan)
+    for m in range(values_2d.shape[1]):
+        l1, l2, t3 = _estimate_lmoments(values_2d[cal_start - data_start_year:cal_end - data_start_year + 1, m])
+        k = -t3 if abs(t3) > 1e-6 else 1e-6
+        alpha = l2 * math.sin(k * pi) / (k * pi)
+        xi = l1 - alpha * (1 / k - pi / math.sin(k * pi))
+        y = -np.log(np.maximum(1 - k * (values_2d[:, m] - xi) / alpha, 1e-300)) / k
+        out[:, m] = scipy.stats.norm.ppf(scipy.special.expit(y))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1455,7 +1471,7 @@ def spei(precip, pet, scale, data_start_year, cal_start, cal_end,
     scale            : int — accumulation window.
     data_start_year  : int — calendar year of the first value (January).
     cal_start, cal_end : int — calibration period (inclusive years).
-    distribution     : 'pearson' (default) or 'gamma'.
+    distribution     : 'pearson' (default), 'gamma' or 'log-logistic'.
 
     Returns
     -------
@@ -1487,6 +1503,8 @@ def spei(precip, pet, scale, data_start_year, cal_start, cal_end,
         fitted = _transform_gamma(values_2d, data_start_year, cal_start, cal_end)
     elif distribution == 'pearson':
         fitted = _transform_pearson(values_2d, data_start_year, cal_start, cal_end)
+    elif distribution == 'log-logistic':
+        fitted = _transform_loglogistic(values_2d, data_start_year, cal_start, cal_end)
     else:
         raise ValueError(f"Unsupported distribution: {distribution}")
 
@@ -1539,7 +1557,6 @@ def compute_spi(prcp, scale=3, distribution='gamma',
     # complete years only, and cut the padding off again at the end
     end = prcp_m.index[-1]
     prcp_m = prcp_m[start:].reindex(pd.date_range(start, f"{end.year}-12-01", freq="MS"))
-    prcp_m = prcp_m.fillna(0.0)
 
     data_start_year = start.year
     data_end_year = last_dec[-1].year
@@ -1574,7 +1591,7 @@ def compute_spei(prcp, pet, scale=3, distribution='pearson',
     prcp : pandas Series with DatetimeIndex — precipitation [mm].
     pet  : pandas Series or DataFrame of PET [mm].
     scale : int — accumulation months (default 3).
-    distribution : 'pearson' (default) or 'gamma'.
+    distribution : 'pearson' (default), 'gamma' or 'log-logistic'.
     calibration_start_year, calibration_end_year : int or None.
 
     Returns
@@ -1617,7 +1634,6 @@ def compute_spei(prcp, pet, scale=3, distribution='pearson',
     end = prcp_m.index[-1]
     prcp_m = prcp_m[start:].reindex(pd.date_range(start, f"{end.year}-12-01", freq="MS"))
     pet_m = pet_m.reindex(prcp_m.index)
-    prcp_m = prcp_m.fillna(0.0)
     pet_m = pet_m.fillna(pet_m.groupby(pet_m.index.month).transform('mean'))
 
     data_start_year = start.year

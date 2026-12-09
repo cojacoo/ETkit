@@ -30,7 +30,7 @@ etkit/
   aet/           bucket (MARRMoT evap_N), budyko, complementary, morton, stress,
                  jpl (PT-JPL, PT-JPL-SM), mod16 (PM-JPL), optimality (Tan 2023, P model), thermal (STIC, TSEB-PT)
   partition/     canopy (dual Kc, Shuttleworth-Wallace), surface (Ritchie, Black, Boesten, Kuzmin, Shokri-Or), interception (Gash, Rutter)
-  indices/       drought (SPI, SPEI, scPDSI, Palmer water balance incl. two-stage), simple (RDI, EDDI, ESI, aridity)
+  indices/       drought (SPI, SPEI, scPDSI, Palmer water balance incl. two-stage), simple (RDI, EDDI, ESI, EDI, aridity, events), combined (CDI-v2, MSDI, percentile CDI)
   forcing/       standard (schema, call), dwd, icos (ETC L2 daily/half-hourly, FLUXNET DD/HH), meteostat
   downscale.py   daily -> sub-daily disaggregation
   registry.py    method records, catalogue(), info()
@@ -76,6 +76,8 @@ Genealogy = `parents` edges. Render the graph from the registry; don't hand-draw
 7. ✅ (partly) **Ecophysiological / optimality AET and drought-index fixes** (2026-11-27). PT-JPL, PT-JPL-SM (JPL code), optimality ET of Tan et al. (2023) with the P model; ICOS fAPAR/PPFD/CO2; notebook 13. Two-stage evaporation option in Palmer's bucket (Shokri & Or 2011). Fixes: Haude daily inputs (`haude_daily`), index truncation at December, ICOS EBC window. PM-JPL (MOD16), STIC and TSEB-PT added 2026-11-27. Open: Purdy PET unit in f_TRM, Palmer drainage below field capacity.
 
 8. **Consolidation (2026-12-01).** Documentation review by two experts (provider and user view) and fixes (KGE argument order, Haude inputs, wind height, precipitation rates, latitude and time-step guards, monthly totals check, consistent ablation); all DOIs verified; downscaler; demo app; README with aims, quickstart, units, decision guide, data and licences. Open: see below.
+
+9. **Drought indicators (2026-12-09).** Screened PyDRGHT, climate_indices, EDO/GDO and the Australian monitor; added CDI-v2, MSDI, percentile CDI, EDI, rank-standardised index, events, log-logistic SPEI. Open: CDI test at a site with long fAPAR (satellite) and soil water; low-flow index once ETkit reads discharge; heatwave index.
 
 ### Roadmap: what the three aims still need
 - **Collection:** German methods from DVWK-M 238 / DWA-M 504 (Turc-Ivanov, Richter, Ernstberger, Haude factors); open water and snow (lake models, sublimation beyond Kuzmin); hourly PM (ASCE hourly) as registry entries; fill `validity` from benchmarks.
