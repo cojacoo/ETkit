@@ -82,10 +82,11 @@ Genealogy = `parents` edges. Render the graph from the registry; don't hand-draw
 ### Roadmap: what the three aims still need
 - **Collection: complete enough** (decided 2026-12-09). No further methods for their own sake; the remaining German methods (Turc-Ivanov, Richter, Ernstberger, Haude monthly factors) are dropped. A method is added only if the meta-analysis needs it.
 - **Meta-analysis (main aim):** ET depends on the situation, through four controls: *water supply, energy, atmospheric demand, atmospheric transport*. Which control limits ET when and where, and which methods respond the way real ET does?
+  0. **Water comes first** (C. Jackisch): soil water is the prerequisite for much of ET, not one control among four. So test it as a *gate*: estimate the soil-water threshold below which ET/PET falls, then rank energy, demand and transport above and below it. Pooled correlations hide this.
   1. Map every method to the four controls in the registry.
   2. Observed sensitivities per situation (wet/dry, windy/calm, wet/dry canopy), with uncertainty, instead of one ranking over the whole record.
   3. The same for each method: judge by *sensitivity*, not only fit (Schymanski & Or 2017: PM can fit after calibration and still respond wrongly).
-  4. Sites that can tell the controls apart: add at least one dry, one windy and one cold or high site to DE-Tha and DE-RuS.
+  4. Sites that can tell the controls apart. Candidates (ICOS "Fluxnet Product", half-hourly, CC BY 4.0): SN-Dhr (dry, 2010–2022), UK-AMo (windy, 2003–2024), CH-Aws (high, 2006–2024); plus the long DE-Tha (1996–2026) and DE-RuS (2011–2025) records. Reserve: ES-LJu, NO-Fns, IT-Tor. Not yet checked: soil water, net radiation and LE_CORR in the files.
   5. Write the result into the registry `validity`.
   Later, if useful: sensor value-of-information, site report. Sobol indices dropped (they describe models, not ET).
 - **Easy access:** Sphinx rebuilt for ETkit (API pages, gallery 01–13, offline bibliography), importance analysis in the app, packaged release (PyPI, CITATION.cff, authors), CI.
