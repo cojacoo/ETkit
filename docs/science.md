@@ -1332,3 +1332,73 @@ Same method, June–September, files [fluxnet_tor_2026, fluxnet_fbn_2026].
 `docs/examples/src/icos_zip_to_parquet.py` turned the 12 ICOS zips (1.2 GB) into Parquet (0.4 GB). Every kept value was
 compared with the zip (relative tolerance 1e-6, float32). Left out: the USTAR-threshold and uncertainty variants of NEE,
 RECO and GPP. They can only be had by downloading again (handles in each file's `df.attrs["citation"]`).
+
+## Methods and the four controls (2026-12-10)
+
+`registry.controls()` says which of water, energy, demand and transport each method responds to: direct, by proxy,
+via the PET passed in, or not at all; `et.info(name)` prints it. A test changes the inputs of every daily or monthly
+method and compares. Of the PET methods none sees water. PT-JPL-SM with its default limits (5th and 95th percentile
+of the record's soil water) sees only *relative* wetness; give it field capacity and wilting point.
+
+## How ET responds to its controls, by situation (2026-12-10)
+
+`inspection.control_response`: multiple regression of daily ET on soil water, Rn, VPD and wind, all as deviations from the
+calendar month; result in % of mean ET per standard deviation of the control [5–95 %, resampling months].
+Script: `docs/examples/src/et_controls.py`. Rain-free days, split at the soil-water threshold. The threshold of the odd years comes
+from the even years and the reverse. FR-FBn: rain of 30 days instead of soil water, uncorrected ET; DE-Tha 2019–2025.
+
+### Observed
+
+| site | state (days) | water | energy | demand | transport |
+|:--|:--|:--|:--|:--|:--|
+| SN-Dhr, Jul–Oct | dry (397) | **+18** | **+23** | −12 | −3 |
+| | wet (190) | 0 | **+18** | −6 | 0 |
+| FR-FBn | dry (1340) | **+40** | +3 | +9 | **+15** |
+| | wet (82) | +3 | +4 | +8 | +11 |
+| DE-Tha | dry (288) | **+19** | +7 | +7 | 0 |
+| | wet (169) | −3 | +10 | +9 | +2 |
+| IT-Tor | dry (520) | +6 | **+19** | +10 | −1 |
+| | wet (510) | −1 | **+19** | +10 | −2 |
+| DE-RuS | dry (242) | **+21** | **+34** | −10 | −2 |
+| | wet (668) | −7 | **+25** | −9 | +4 |
+
+- **Water** matters below the threshold at all five sites and hardly above it.
+- **Energy** dominates at the Sahel savanna, the alpine meadow and the crop, not at the two forests, where demand is as
+  strong.
+- **Demand changes sign:** positive at the forests and the alpine meadow, negative at the crop and in the Sahel. Stomata closing in
+  dry air and dry vegetation bringing dry air are both possible; the regression cannot separate them.
+- **Transport** (wind) is near zero except at FR-FBn. Wind adds no general increase.
+
+### Methods on the same days
+
+Response of methods (same unit) against the observed, RMS difference over sites and controls [%]:
+
+| method | dry | wet |
+|:--|--:|--:|
+| buckets evap_7, lascam, evap_5 (on Priestley-Taylor) | 8.8–9.2 | 7.3–8.3 |
+| Priestley-Taylor | 14.0 | 7.0 |
+| Makkink | 14.8 | 6.5 |
+| Granger-Gray | 14.9 | 8.8 |
+| Penman | 15.1 | 6.9 |
+| FAO-56 | 15.4 | 7.3 |
+| Turc | 15.4 | 7.1 |
+| Hargreaves | 16.5 | 9.0 |
+| Brutsaert-Stricker (daily; meant for months) | 17.3 | 13.2 |
+| Haude | 21.3 | 15.7 |
+| McNaughton-Black (constant r_s) | 24.3 | 20.1 |
+
+- **Wet: Priestley-Taylor, Makkink, Turc, Penman and FAO-56 differ little.** Dry: only the methods with a water store come near.
+  It takes a water store, not a better atmosphere.
+- **The atmosphere-driven methods have a fixed response, the observed one changes.** FAO-56 gives demand +9 to +13 and wind 0 to +11
+  wherever it is applied; real ET ranges from −12 to +10 and from −3 to +15. This is the limit Schymanski & Or (2017) point to,
+  seen from the data side: PM with a constant surface resistance cannot change the sign of its response to dry air.
+- Haude and McNaughton-Black respond almost only to dry air; that is the wrong driver at all five sites.
+- **Robust:** the order of buckets, then Priestley-Taylor, then the Penman line on dry days stays without FR-FBn, with uncorrected
+  ET, and in the even years (buckets fitted on odd years). On wet days the order does change.
+
+### Limits
+
+Five sites, and no site is windy *and* wet. Correlated controls share their effect. Splitting at a fitted threshold favours a water response
+below it; the cross-fit reduces but does not remove this. At FR-FBn rain is both the water measure and the buckets' input.
+Priestley-Taylor-driven buckets and the observed response both use the same measured Rn. Methods are uncalibrated apart from the buckets, so only their
+relative response is judged, not their level. Canopy wetness is not tested (rain days are left out).

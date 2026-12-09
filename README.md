@@ -240,6 +240,8 @@ et.inspection.evaluate({"PT": et.PET("priestley_taylor"), "MK": et.PET("makkink"
                        X, et_obs, train=slice("2015", "2020"))   # fit on train, score the rest
 et.inspection.elasticity(et.PET("pm_fao56"), X)                   # (ΔET/ET)/(ΔX/X); per K for T
 et.inspection.permutation_importance(pipe, X, et_obs, block="Y")  # shuffles whole years
+et.registry.controls()                                               # which methods see water, energy, demand, transport
+et.inspection.control_response(et_obs, controls_df)                  # % change of ET per sd of each control, for one situation
 ```
 
 ICOS ETC L2 interim files (fluxes + meteo) are read by `et.forcing.icos.etc_l2`, with gap-filled

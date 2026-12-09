@@ -259,6 +259,42 @@ _ = [
 METHODS = {m.name: m for m in _}
 del _, _C
 
+# The four controls of ET (docs/science.md, "Methods and the four controls"), one letter each:
+#   D  direct: the method takes a measurement of the control
+#   P  proxy: inferred from something else (extraterrestrial radiation for energy, air temperature for
+#      demand, dry air or surface temperature for water supply)
+#   V  via the potential ET that is passed in
+#   -  absent: the method cannot respond to it
+CONTROLS = ("water", "energy", "demand", "transport")
+_CODES = {
+    "-DDD": "penman pm pm_asce pm_fao56 kimberly_penman thom_oliver penman_open_water fao_24 shuttleworth_wallace",
+    "-DD-": "turc morton_crwe",
+    "-DP-": "priestley_taylor makkink makkink_knmi jensen_haise abtew turc_wendling",
+    "-PP-": "mcguinness_bordne oudin hargreaves thornthwaite blaney_criddle hamon linacre",
+    "--D-": "haude haude_daily romanenko mcnaughton_black",
+    "--DD": "kuzmin",
+    "PDD-": "morton_crae pt_jpl pm_jpl",
+    "PDDD": "szilagyi_jozsa szilagyi brutsaert_stricker granger_gray tseb_pt",
+    "PDDP": "stic",
+    "DDD-": "pt_jpl_sm",
+    "DDDD": "tan2023",
+    "DVVV": "budyko fu choudhury_yang turc_pike zhang fao56_dual_kc ritchie black boesten_stroosnijder rutter gash "
+            + " ".join(n for n, m in METHODS.items() if m.family == "bucket"),
+}
+_CODE = {name: code for code, names in _CODES.items() for name in names.split()}
+
+
+def controls(code=False):
+    """Which of the four controls of ET each method responds to (drought indices left out).
+
+    Values: "direct", "proxy", "via PET" or "" (absent); ``code=True`` gives the letters D, P, V, -.
+
+    >>> et.registry.controls().query("water == ''")       # methods that cannot see dry soil
+    """
+    words = {"D": "direct", "P": "proxy", "V": "via PET", "-": ""}
+    return pd.DataFrame({n: [c if code else words[c] for c in _CODE[n]] for n, m in METHODS.items()
+                         if m.kind != "index"}, index=CONTROLS).T.rename_axis("name")
+
 
 ALIASES = {m.alias: m.name for m in METHODS.values() if m.alias}
 
@@ -373,6 +409,9 @@ def info(name):
         b = m.bounds or {}
         lines.append("  free parameters (fit): " + ", ".join(
             f"{k}={v}" + (f" in {b[k]}" if k in b else "") for k, v in m.defaults.items()))
+    if m.name in _CODE:
+        c = controls().loc[m.name]
+        lines.append("  controls  : " + ", ".join(f"{k} {v or 'absent'}" for k, v in c.items()))
     if m.calibrated:
         lines.append(f"  calibrated for: {m.calibrated}")
     if m.known_bias:

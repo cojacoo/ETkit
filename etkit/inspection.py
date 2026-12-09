@@ -419,3 +419,29 @@ def water_gate(et, reference, water, n_boot=200, random_state=0):
     return pd.Series(dict(threshold=c, lo=lo, hi=hi, slope=slope, found=np.isfinite(boot).mean(),
                           skill=1 - sse_gate / sse_flat if sse_flat > 0 else np.nan,
                           dry_share=(w < c).mean(), n=len(d), years=len(years)))
+
+
+def control_response(et, controls, n_boot=200, random_state=0):
+    """How strongly ET responds to each control within one situation, in % of its mean per standard deviation.
+
+    Multiple regression of ET on the ``controls`` (DataFrame, e.g. water, energy, demand, transport), all
+    taken as deviations from the calendar month's mean, so that season and phenology do not count. Pass
+    the days of one situation, e.g. those below the threshold of :func:`water_gate`. ``et`` may be
+    observed or computed by a method: on the same days the results compare directly. Method ET is free of
+    noise, so compare these responses and not correlations.
+
+    Controls that vary together share their effect: look at lo and hi. Returns a DataFrame per
+    control: response, lo, hi (5–95 %, resampling whole months of the record), and sd of the control.
+    """
+    d = pd.concat([pd.Series(et, name="_et"), controls], axis=1).dropna()
+    dev = d - d.groupby(d.index.month).transform("mean")
+    sd, mean = dev[controls.columns].std(), d["_et"].mean()
+
+    def fit(x):
+        return np.linalg.lstsq((x[controls.columns] / sd).to_numpy(), x["_et"].to_numpy(), rcond=None)[0] / mean * 100
+
+    blocks = [x for _, x in dev.groupby(dev.index.to_period("M"))]
+    rng = np.random.default_rng(random_state)
+    boot = [fit(pd.concat([blocks[i] for i in rng.integers(len(blocks), size=len(blocks))])) for _ in range(n_boot)]
+    lo, hi = np.quantile(boot, [0.05, 0.95], axis=0)
+    return pd.DataFrame(dict(response=fit(dev), lo=lo, hi=hi, sd=sd), index=controls.columns)

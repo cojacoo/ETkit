@@ -83,9 +83,9 @@ Genealogy = `parents` edges. Render the graph from the registry; don't hand-draw
 - **Collection: complete enough** (decided 2026-12-09). No further methods for their own sake; the remaining German methods (Turc-Ivanov, Richter, Ernstberger, Haude monthly factors) are dropped. A method is added only if the meta-analysis needs it.
 - **Meta-analysis (main aim):** ET depends on the situation, through four controls: *water supply, energy, atmospheric demand, atmospheric transport*. Which control limits ET when and where, and which methods respond the way real ET does?
   0. **Water comes first** (C. Jackisch): soil water is the prerequisite for much of ET, not one control among four. So test it as a *gate*: estimate the soil-water threshold below which ET/PET falls, then rank energy, demand and transport above and below it. Pooled correlations hide this. *Tested 2026-12-10 (`inspection.water_gate`): clear at SN-Dhr and DE-Tha 2019–2025, weaker at DE-RuS.*
-  1. Map every method to the four controls in the registry.
-  2. Observed sensitivities per situation (wet/dry, windy/calm, wet/dry canopy), with uncertainty, instead of one ranking over the whole record.
-  3. The same for each method: judge by *sensitivity*, not only fit (Schymanski & Or 2017: PM can fit after calibration and still respond wrongly).
+  1. ✅ Map every method to the four controls in the registry (`registry.controls`, 2026-12-10).
+  2. Observed sensitivities per situation (wet/dry, windy/calm, wet/dry canopy), with uncertainty, instead of one ranking over the whole record. *Done 2026-12-10 for wet/dry soil (`inspection.control_response`, `docs/examples/src/et_controls.py`); open: wet/dry canopy, half-hourly.*
+  3. The same for each method: judge by *sensitivity*, not only fit (Schymanski & Or 2017: PM can fit after calibration and still respond wrongly). *Done 2026-12-10 for 13 methods: on dry soil only methods with a water store respond like real ET; open: PT-JPL(-SM), STIC, TSEB, tan2023 (need fAPAR or surface temperature).*
   4. Sites that can tell the controls apart. In use: SN-Dhr (dry), DE-Tha, DE-RuS. Dropped for missing data: CH-Aws, UK-AMo. Added: IT-Tor (high), FR-FBn (Mediterranean; its file has no soil water or soil heat flux, so only rain as water measure).
   5. Write the result into the registry `validity`.
   Later, if useful: sensor value-of-information, site report. Sobol indices dropped (they describe models, not ET).
