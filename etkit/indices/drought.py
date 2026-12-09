@@ -933,6 +933,20 @@ def _monthly_e2(e2, index):
     return np.asarray(e2, dtype=np.float64) * index.days_in_month.to_numpy()
 
 
+def _bridge_gaps(p):
+    """Monthly precipitation with gaps set to the calendar month's mean, and the mask of the gaps.
+
+    The soil-water state needs a value in every month. A zero would invent a drought; the mean says
+    "nothing unusual". The caller sets its results for the gap months to NaN.
+    """
+    import warnings
+    gap = p.isna()
+    if gap.any():
+        warnings.warn(f"{int(gap.sum())} month(s) without precipitation: taken as average for the soil-water state, "
+                      "NaN in the result. The following months (up to about a year) are less certain.", stacklevel=3)
+    return p.fillna(p.groupby(p.index.month).transform("mean")), gap
+
+
 def compute_scpdsi(prcp, pet, awc_mm=100, freq='MS',
                    calibration_start_year=None,
                    calibration_end_year=None,
@@ -957,6 +971,12 @@ def compute_scpdsi(prcp, pet, awc_mm=100, freq='MS',
     :param e2: stage-2 evaporation rate [mm/d] for 'two_stage': a number or a
         daily/monthly Series, e.g. ``etkit.partition.shokri_or(tmean, rh)``.
     :param u_mm: stage-1 capacity [mm]. Default 9 (Ritchie 1972).
+    Months without precipitation are NaN in the result (see :func:`palmer_water_balance`).
+
+    .. warning:: The duration factors are Palmer's fixed ones (0.897, 1/3). Only the Z-index is rescaled so
+       that the 2nd and 98th percentiles come to -4 and +4. Wells et al. (2004) also calibrate the
+       duration factors, so this is not the full scPDSI.
+
     :return: pandas DataFrame.
         Single method: columns scpdsi, pdsi, phdi, pmdi, zindex
         Ensemble: columns scpdsi_<method>, pdsi_<method>, ... for each,
@@ -990,13 +1010,11 @@ def compute_scpdsi(prcp, pet, awc_mm=100, freq='MS',
     if len(first_jan) == 0 or len(last_dec) == 0:
         raise ValueError("Need at least one full calendar year of data")
     start = first_jan[0]
-    # keep the months after the last December: pad to a full year, calibrate on
-    # complete years only, and cut the padding off again at the end
-    end = prcp_m.index[-1]
-    prcp_m = prcp_m[start:].reindex(pd.date_range(start, f"{end.year}-12-01", freq="MS"))
+    # keep the months after the last December, calibrate on complete years only
+    prcp_m = prcp_m[start:].reindex(pd.date_range(start, prcp_m.index[-1], freq="MS"))
     pet_m = pet_m.reindex(prcp_m.index)
 
-    prcp_m = prcp_m.fillna(0.0)
+    prcp_m, gap = _bridge_gaps(prcp_m)
     pet_m = pet_m.fillna(pet_m.groupby(pet_m.index.month).transform('mean'))
 
     data_start_year = start.year
@@ -1015,7 +1033,7 @@ def compute_scpdsi(prcp, pet, awc_mm=100, freq='MS',
     return pd.DataFrame({
         'scpdsi': sc, 'pdsi': pdsi_v, 'phdi': phdi,
         'pmdi': pmdi, 'zindex': zindex
-    }, index=prcp_m.index).loc[:end]
+    }, index=prcp_m.index).mask(gap)
 
 
 def _compute_scpdsi_ensemble(prcp, pet_df, awc_mm, freq,
@@ -1691,7 +1709,8 @@ def palmer_water_balance(prcp, pet, awc_mm=100, evaporation="palmer", e2=None, u
 
     Returns a DataFrame [mm per month]: precip, pet, aet (Palmer's actual ET),
     recharge, runoff, loss, and storage (soil water at the start of the month,
-    0 … awc_mm). Palmer's AET can be compared with any ETkit AET method, and
+    0 … awc_mm). Months without precipitation count as average for the state and are NaN in the
+    result. Palmer's AET can be compared with any ETkit AET method, and
     the storage with observed soil moisture.
 
     ``evaporation="two_stage"`` limits the surface layer after its top
@@ -1706,11 +1725,12 @@ def palmer_water_balance(prcp, pet, awc_mm=100, evaporation="palmer", e2=None, u
     freq = pd.infer_freq(p.index[:5]) if len(p) > 4 else None
     if not (freq or "").startswith("M"):
         p, e = p.resample("MS").sum(min_count=1), e.resample("MS").sum(min_count=1)
-    p, e = p.fillna(0.0), e.fillna(e.groupby(e.index.month).transform("mean"))
+    (p, gap), e = _bridge_gaps(p.asfreq("MS")), e.asfreq("MS")
+    e = e.fillna(e.groupby(e.index.month).transform("mean"))
     et_, pr, r, ro, pro, loss, pl = _water_balance(awc_mm * MM_TO_INCHES, e.to_numpy() * MM_TO_INCHES,
                                                    p.to_numpy() * MM_TO_INCHES, evaporation,
                                                    None if e2 is None else _monthly_e2(e2, p.index) * MM_TO_INCHES,
                                                    u_mm * MM_TO_INCHES)
     mm = 1 / MM_TO_INCHES
     return pd.DataFrame({"precip": p, "pet": e, "aet": et_ * mm, "recharge": r * mm, "runoff": ro * mm,
-                         "loss": loss * mm, "storage": pro * mm}, index=p.index)
+                         "loss": loss * mm, "storage": pro * mm}, index=p.index).mask(gap)

@@ -1139,7 +1139,7 @@ written anew from the papers; no code was copied.
 - **SPI and SPEI filled missing precipitation with 0**, so a data gap became a drought: one missing June
   turned SPI-3 from −0.67 into −2.82. Every window that contains a missing month is now NaN.
 - **Gamma SPI was NaN in months with exactly zero rain**, the driest case. It is now the probability of zero.
-- Still open: scPDSI and `palmer_water_balance` need complete series and still fill gaps with 0.
+- scPDSI and `palmer_water_balance` filled gaps with 0 as well: fixed 2026-12-10, see the end of this file.
 
 ## Focus on the meta-analysis; Schymanski & Or (2017) (2026-12-09)
 
@@ -1488,3 +1488,35 @@ None has a texture-based threshold, the decline at high demand, or drainage comp
 
 **Open:** predict each site's threshold from soil texture alone (their critical water content), without any ET data, and compare with the
 fitted 6–20 vol-%. Needs the sites' soil texture.
+
+## scPDSI: two bugs fixed, one open (2026-12-10)
+
+- **Fixed: missing rain was read as zero.** Three missing months (synthetic record) gave scPDSI −5.0 instead of −0.9 and a distortion
+  of about a year. Gap months now count as average for the soil-water state, with a warning, and are NaN in the result. Same in
+  `palmer_water_balance`.
+- **Fixed: a record ending mid-year was padded to December with zero rain.** PDSI revises past months once a spell ends, so the
+  invented drought leaked backwards. Without padding the last months are provisional, as in any PDSI. Complete records are unchanged.
+- **Open: it is not the full scPDSI.** Wells et al. (2004) calibrate the climatic factor *and* the duration factors. The inherited code
+  computes duration factors, gets impossible values (wet slope + intercept < 0 on synthetic data) and discards them; the result uses Palmer's
+  0.897 and 1/3 with the Z-index rescaled to ±4 at the 2nd and 98th percentile. Marked as `known_bias`. To be fixed against a
+  reference (R package scPDSI).
+
+## Threshold from soil texture: DE-Tha (2026-12-10)
+
+Texture at Tharandt (C. Jackisch): silty loess, about 15 % clay and 70 % silt, i.e. silt loam. Van Genuchten class parameters [schaap_rosetta_2001]
+and Carsel & Parrish (1988), both quoted from memory, to be verified. Critical water content: θ at h = (1/α) m^−(1+m) (Lehmann & Or 2024).
+
+| [vol-%] | Rosetta | Carsel & Parrish |
+|:--|--:|--:|
+| field capacity | 29.6 | 24.0 |
+| critical water content, end of stage 1 | 21.7 | 26.0 |
+| FAO-56 threshold, p = 0.5 / 0.7 | 19.1 / 14.9 | 17.2 / 14.5 |
+| wilting point | 8.6 | 10.4 |
+| **fitted gate, levels 1–4** | **6.1–6.4** | |
+
+- **The fitted threshold lies below the wilting point of this soil,** and measured soil water since 2019 (99th percentile 14–20 at the four levels)
+  never reaches field capacity. These readings do not fit a silt loam. Possible: sensors without soil-specific calibration, humus or stones around them,
+  or other soil at the plots. The values before 2019 (May–Sep medians mostly 12–23) fit better.
+- So 6 vol-% is a threshold of *these readings*, not of the soil. The gate (a decline, its timing, its skill) does not need the absolute scale.
+- The texture prediction is **neither confirmed nor refuted**. Placed between the record's own dry and wet ends (about 4 and 17), the gate sits
+  at 15–20 % of the range, i.e. FAO-56 p of about 0.8: late stress, as for deep roots rather than a drying soil surface.
