@@ -16,7 +16,7 @@ def test_default_path_unchanged():
     # values from the code before the option existed (commit 19b74ac)
     s = et.indices.compute_scpdsi(P, E, awc_mm=120)
     w = et.indices.palmer_water_balance(P, E, awc_mm=120)
-    assert s.scpdsi.sum() == -136.6075747483235 and s.zindex.sum() == -57.758955108565736
+    assert s.pdsi.sum() == pytest.approx(29.38685346577519)
     assert w.aet.sum() == 12336.714181113515 and w.storage.sum() == 16917.41456417816
     assert w.equals(et.indices.palmer_water_balance(P, E, awc_mm=120, evaporation="palmer"))
 

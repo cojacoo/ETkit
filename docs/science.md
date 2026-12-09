@@ -69,7 +69,7 @@ Source: course modules `et_drought.py` and `dwd.py`
 ### Drought indices (`etkit.indices`)
 scPDSI [wells_self-calibrating_2004, palmer_meteorological_1965], SPI [mckee_relationship_1993]
 and SPEI [vicente-serrano_multiscalar_2010] were ported verbatim (a reimplementation of
-`climate_indices`). scPDSI reproduces the course exactly.
+`climate_indices`). scPDSI reproduced the course exactly until 2026-12-10 (rewritten, see the end).
 - **Bug fixed:** the course added the +1000 mm offset to P − PET only for the gamma fit.
   The Pearson III transform has a zero/trace branch for precipitation, which mapped every
   negative P − PET to the −3.09 floor. On 40 synthetic years SPEI-3 had mean −1.13 and
@@ -1496,10 +1496,17 @@ fitted 6–20 vol-%. Needs the sites' soil texture.
   `palmer_water_balance`.
 - **Fixed: a record ending mid-year was padded to December with zero rain.** PDSI revises past months once a spell ends, so the
   invented drought leaked backwards. Without padding the last months are provisional, as in any PDSI. Complete records are unchanged.
-- **Open: it is not the full scPDSI.** Wells et al. (2004) calibrate the climatic factor *and* the duration factors. The inherited code
-  computes duration factors, gets impossible values (wet slope + intercept < 0 on synthetic data) and discards them; the result uses Palmer's
-  0.897 and 1/3 with the Z-index rescaled to ±4 at the 2nd and 98th percentile. Marked as `known_bias`. To be fixed against a
-  reference (R package scPDSI).
+- **Fixed: it was not the full scPDSI.** Wells et al. (2004) calibrate the climatic factor *and* the duration factors. The inherited code
+  discarded its duration factors; the result used Palmer's 0.897 and 1/3. ETkit's output was identical to `climate_indices` 1.0.12 (see
+  above), so that check could not reveal it. Duration factors, spells and scaling are rewritten; `pdsi` keeps Palmer's fixed factors.
+  Implausible factors (short records) fall back to Palmer's, with a warning.
+  - Reference: R package scPDSI 0.1.3 (from the CRAN archive, GPL; outputs compared, source not read), its data set Lubuge (1960–2016).
+    Old code r = 0.905, mean difference 0.62; new code r = 0.996, 0.15. With the package's scaling of Z: r = 1.000, mean 0.003. The rest is the choice
+    of the 2 % and 98 % values: ours follow the paper. Synthetic record: r = 0.978 (largest single difference 2.9, where the two differ on the
+    spell a month belongs to), with the package's scaling 1.000.
+  - DE-Tha (2021–2026-08, AWC 100 mm): scPDSI vs measured soil-water anomaly now 0.41–0.51 (was 0.48–0.52), still ties within ±0.15.
+    Correct does not mean better here. Earlier scPDSI values in this file come from the old code. Notebook 12 is rerun, notebook 11 is not
+    (its environment lacks ipywidgets).
 
 ## Threshold from soil texture: DE-Tha (2026-12-10)
 
@@ -1517,6 +1524,8 @@ and Carsel & Parrish (1988), both quoted from memory, to be verified. Critical w
 - **The fitted threshold lies below the wilting point of this soil,** and measured soil water since 2019 (99th percentile 14–20 at the four levels)
   never reaches field capacity. These readings do not fit a silt loam. Possible: sensors without soil-specific calibration, humus or stones around them,
   or other soil at the plots. The values before 2019 (May–Sep medians mostly 12–23) fit better.
+- The soils have stones and cavities (C. Jackisch), which lowers the volumetric water content: with 40 % stones, all values in the table
+  are × 0.6 (wilting point 5–6, critical 13–16). That makes the readings plausible; the fitted gate then lies near the wilting point.
 - So 6 vol-% is a threshold of *these readings*, not of the soil. The gate (a decline, its timing, its skill) does not need the absolute scale.
 - The texture prediction is **neither confirmed nor refuted**. Placed between the record's own dry and wet ends (about 4 and 17), the gate sits
   at 15–20 % of the range, i.e. FAO-56 p of about 0.8: late stress, as for deep roots rather than a drying soil surface.

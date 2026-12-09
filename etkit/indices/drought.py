@@ -1,11 +1,11 @@
 """Drought indices: scPDSI, SPI and SPEI.
 
-Ported unchanged from the course module ``et_drought.py``
+Ported from the course module ``et_drought.py``
 (Climate-Data-A-hands-on-python-course, C. Jackisch, 2025-11-07, commit 491d9c8).
 That code reimplements the algorithms of the ``climate_indices`` package
 without numba:
 
-- scPDSI: self-calibrating Palmer Drought Severity Index :cite:p:`wells_self-calibrating_2004`,
+- scPDSI (calibration rewritten): self-calibrating Palmer Drought Severity Index :cite:p:`wells_self-calibrating_2004`,
   based on :cite:t:`palmer_meteorological_1965`.
 - SPI: :cite:t:`mckee_relationship_1993`.
 - SPEI: :cite:t:`vicente-serrano_multiscalar_2010`, fitted with Pearson III
@@ -14,8 +14,8 @@ without numba:
 Requires scipy.
 """
 
-import collections
 import math
+import warnings
 from math import exp, lgamma, pi, sqrt
 
 import numpy as np
@@ -522,13 +522,6 @@ def _pdsi_from_zindex(Z):
 # Self-calibration (Wells et al., 2004)
 # ===========================================================================
 
-def _pdsi_at_percentile(pdsi_values, percentile):
-    pdsi_sorted = sorted(pdsi_values)
-    idx = int(len(pdsi_values) * percentile)
-    idx = min(idx, len(pdsi_sorted) - 1)
-    return pdsi_sorted[idx]
-
-
 def _highest_reasonable_value(summed_values):
     reasonable_pct_idx = int(len(summed_values) * 0.98)
     sv = sorted(summed_values)
@@ -540,49 +533,6 @@ def _highest_reasonable_value(summed_values):
                 if val > highest:
                     highest = val
     return highest
-
-
-def _z_sum(interval, wet_or_dry, sczindex_values, periods_per_year,
-           cal_start_year, cal_end_year, input_start_year):
-    z_temp = collections.deque()
-    for v in sczindex_values:
-        if not np.isnan(v):
-            z_temp.append(v)
-
-    cal_initial_idx = (cal_start_year - input_start_year) * periods_per_year
-    i = 0
-    while (i < cal_initial_idx) and z_temp:
-        z_temp.pop()
-        i += 1
-
-    remaining = (cal_end_year - cal_start_year + 1) * periods_per_year
-    values_to_sum = collections.deque()
-    sum_value = 0.0
-    for i in range(interval):
-        if z_temp:
-            z = z_temp.pop()
-            remaining -= 1
-            sum_value += z
-            values_to_sum.appendleft(z)
-
-    if wet_or_dry == "WET":
-        if values_to_sum:
-            largest_sum = _highest_reasonable_value(list(values_to_sum))
-        else:
-            largest_sum = 0.0
-    else:
-        sign = -1
-        largest_sum = sum_value
-        while z_temp and (remaining > 0):
-            z = z_temp.pop()
-            remaining -= 1
-            sum_value -= values_to_sum.pop()
-            sum_value += z
-            values_to_sum.append(z)
-            if (sign * sum_value) > (sign * largest_sum):
-                largest_sum = sum_value
-
-    return largest_sum
 
 
 def _least_squares(x, y, n, wet_or_dry):
@@ -635,202 +585,89 @@ def _least_squares(x, y, n, wet_or_dry):
     return slope, intercept
 
 
-def _duration_factors(zindex_values, cal_start_year, cal_end_year,
-                      data_start_year, wet_or_dry):
-    month_scales = [3, 6, 9, 12, 18, 24, 30, 36, 42, 48]
-    z_sums = np.zeros(len(month_scales))
-    for i, scale in enumerate(month_scales):
-        z_sums[i] = _z_sum(scale, wet_or_dry, zindex_values, 12,
-                           cal_start_year, cal_end_year, data_start_year)
-    slope, intercept = _least_squares(month_scales, z_sums,
-                                      len(month_scales), wet_or_dry)
-    pdsi_limit = _PDSI_MAX if wet_or_dry == "WET" else _PDSI_MIN
-    slope = slope / pdsi_limit
-    intercept = intercept / pdsi_limit
-    return slope, intercept
+_PALMER_MB = (0.309, 2.691)          # (m, b) that give Palmer's own duration factors 0.897 and 1/3
 
 
-# ===========================================================================
-# Self-calibrated PDSI (scPDSI state machine)
-# ===========================================================================
+def _duration_factors(z, wet):
+    """Duration factors (m, b) of a wet or dry spell (Wells et al. 2004): X_t = b/(m+b) X_(t-1) + Z_t/(m+b).
 
-def _backtrack_self_calibrated(pdsi_values, wet_deque, dry_deque,
-                               tolerance, new_X, month_index):
-    num1 = new_X
-    while wet_deque and dry_deque:
-        if num1 > 0:
-            num1 = wet_deque.popleft()
-            num2 = dry_deque.popleft()
-        else:
-            num1 = dry_deque.popleft()
-            num2 = wet_deque.popleft()
-        if (-1.0 * tolerance) <= num1 <= tolerance:
-            num1 = num2
-        pdsi_values[month_index] = num1
+    Line through the most extreme sums of the Z-index over 3 to 48 months, scaled to an index of 4."""
+    z = z[~np.isnan(z)]
+    months = [n for n in (3, 6, 9, 12, 18, 24, 30, 36, 42, 48) if n <= len(z)]
+    sums = [np.convolve(z, np.ones(n), "valid") for n in months]
+    extreme = [_highest_reasonable_value(list(x)) if wet else x.min() for x in sums]
+    slope, intercept = _least_squares(months, extreme, len(months), "WET" if wet else "DRY")
+    m, b = (v / (_PDSI_MAX if wet else _PDSI_MIN) for v in (slope, intercept))
+    if not (m >= 0 and b > 0):
+        warnings.warn(f"scPDSI: no plausible duration factors for {'wet' if wet else 'dry'} spells (record too "
+                      "short?); Palmer's fixed ones are used.", stacklevel=2)
+        return _PALMER_MB
+    return m, b
 
 
-def _choose_X(pdsi_values, established, wet_idx, dry_idx,
-              sczindex, wet_deque, dry_deque,
-              wet_M, wet_B, dry_M, dry_B,
-              new_X3, period, prev_key, tolerance=0.0):
-    prev_wet_X1 = 0
-    prev_dry_X2 = 0
-    if (prev_key >= 0) and not np.isnan(established[prev_key]):
-        prev_wet_X1 = wet_idx[prev_key]
-        prev_dry_X2 = dry_idx[prev_key]
+def _spells(z, wet, dry):
+    """The PDSI's wet and dry spells with separate duration factors ``wet`` and ``dry`` (m, b).
 
-    wetc = 1 - (wet_M / (wet_M + wet_B))
-    dryc = 1 - (dry_M / (dry_M + dry_B))
-    z = sczindex[period]
+    x1, x2: a wet and a dry spell that may be starting; x3: the established one. While it is undecided
+    which of them holds, both are kept, and the months are filled backwards once a spell is established.
+    Returns PDSI, PHDI and PMDI."""
+    n = len(z)
+    X, X3, PMDI = np.zeros(n), np.zeros(n), np.zeros(n)
+    x1 = x2 = x3 = v = 0.0
+    undecided = []                                  # (x1, x2) of the last months
 
-    new_X1 = wetc * prev_wet_X1 + z / (wet_M + wet_B)
-    if new_X1 < 0:
-        new_X1 = 0.0
-    new_X2 = dryc * prev_dry_X2 + z / (dry_M + dry_B)
-    if new_X2 > 0:
-        new_X2 = 0.0
+    def fill_back(k, x):
+        while undecided:
+            k -= 1
+            w, d = undecided.pop()
+            x, other = (w, d) if x > 0 else (d, w)
+            x = X[k] = x if x != 0 else other
 
-    if (new_X1 >= 0.5) and (new_X3 == 0):
-        _backtrack_self_calibrated(pdsi_values, wet_deque, dry_deque,
-                                   tolerance, new_X1, period)
-        new_X = new_X1
-        new_X3 = new_X1
-        new_X1 = 0.0
-    elif (new_X2 <= -0.5) and (new_X3 == 0):
-        _backtrack_self_calibrated(pdsi_values, wet_deque, dry_deque,
-                                   tolerance, new_X2, period)
-        new_X = new_X2
-        new_X3 = new_X2
-        new_X2 = 0.0
-    elif new_X3 == 0:
-        if new_X1 == 0:
-            _backtrack_self_calibrated(pdsi_values, wet_deque, dry_deque,
-                                       tolerance, new_X2, period)
-            new_X = new_X2
-        elif new_X2 == 0:
-            _backtrack_self_calibrated(pdsi_values, wet_deque, dry_deque,
-                                       tolerance, new_X1, period)
-            new_X = new_X1
-        else:
-            wet_deque.appendleft(new_X1)
-            dry_deque.appendleft(new_X2)
-            new_X = new_X3
-    else:
-        wet_deque.appendleft(new_X1)
-        dry_deque.appendleft(new_X2)
-        new_X = new_X3
-
-    return new_X, new_X1, new_X2, new_X3
-
-
-def _compute_scpdsi_inner(established, sczindex, scpdsi_values, pdsi_values,
-                          wet_idx, dry_idx,
-                          wet_M, wet_B, dry_M, dry_B,
-                          calibration_complete, tolerance=0.0):
-    wet_deque = collections.deque()
-    dry_deque = collections.deque()
-    V = 0.0
-    prev_key = -1
-
-    for period in range(established.size):
-        prev_X3 = 0
-        if (prev_key >= 0) and not np.isnan(established[prev_key]):
-            prev_X3 = established[prev_key]
-
-        m = wet_M if prev_X3 >= 0 else dry_M
-        b = wet_B if prev_X3 >= 0 else dry_B
-
-        if not np.isnan(sczindex[period]) and ((m + b) != 0):
-            c = 1 - (m / (m + b))
-            wd = 1 if prev_X3 >= 0 else -1
-
-            if prev_X3 == 0:
-                new_X3 = 0
-                new_V = 0
-                new_X, new_X1, new_X2, new_X3 = _choose_X(
-                    pdsi_values, established, wet_idx, dry_idx,
-                    sczindex, wet_deque, dry_deque,
-                    wet_M, wet_B, dry_M, dry_B,
-                    new_X3, period, prev_key)
+    step = lambda x, zk, mb: mb[1] / sum(mb) * x + zk / sum(mb)
+    for k, zk in enumerate(z):
+        new, v_new, prob, goes_on = 0.0, 0.0, 0.0, False
+        if x3 != 0:
+            mb, sign = (wet, 1) if x3 > 0 else (dry, -1)
+            new = step(x3, zk, mb)
+            need = sum(mb) * (sign * 0.5 - mb[1] / sum(mb) * x3) + v       # what would end the spell
+            v_new = zk - sign * mb[0] * 0.5 + sign * min(sign * v, 0)      # what has come towards it
+            if sign * v_new > 0:
+                v_new, goes_on = 0.0, True
             else:
-                new_X3 = c * prev_X3 + sczindex[period] / (m + b)
-                ZE = (m + b) * (wd * 0.5 - c * prev_X3)
-                Q = ZE + V
-                new_V = (sczindex[period] - wd * (m * 0.5)
-                         + wd * min(wd * V + tolerance, 0))
-
-                if (wd * new_V) > 0:
-                    new_V = 0
-                    new_X1 = 0
-                    new_X2 = 0
-                    new_X = new_X3
-                    wet_deque.clear()
-                    dry_deque.clear()
-                else:
-                    new_prob = (new_V / Q) * 100
-                    if new_prob >= (100 - tolerance):
-                        new_X3 = 0
-                        new_V = 0
-                    new_X, new_X1, new_X2, new_X3 = _choose_X(
-                        pdsi_values, established, wet_idx, dry_idx,
-                        sczindex, wet_deque, dry_deque,
-                        wet_M, wet_B, dry_M, dry_B,
-                        new_X3, period, prev_key)
-
-            wet_idx[period] = new_X1
-            dry_idx[period] = new_X2
-            established[period] = new_X3
-
-            if calibration_complete:
-                scpdsi_values[period] = new_X
-            else:
-                pdsi_values[period] = new_X
-
-            V = new_V
+                prob = min(100 * v_new / need, 100.0)
+                if prob == 100:
+                    new = v_new = 0.0
+        if goes_on:
+            x1 = x2 = 0.0
+            X[k] = new
+            undecided.clear()
         else:
-            pdsi_values[period] = np.nan
-            wet_idx[period] = np.nan
-            dry_idx[period] = np.nan
-            established[period] = np.nan
-            if calibration_complete:
-                scpdsi_values[period] = np.nan
+            x1, x2 = max(step(x1, zk, wet), 0.0), min(step(x2, zk, dry), 0.0)
+            if new == 0 and x1 >= 0.5:
+                fill_back(k, x1)
+                X[k], new, x1 = x1, x1, 0.0
+            elif new == 0 and x2 <= -0.5:
+                fill_back(k, x2)
+                X[k], new, x2 = x2, x2, 0.0
+            elif new == 0 and (x1 == 0 or x2 == 0):
+                X[k] = x1 + x2
+                fill_back(k, X[k])
             else:
-                pdsi_values[period] = np.nan
+                undecided.append((x1, x2))
+                X[k] = new
+        x3, v = new, v_new
+        X3[k], PMDI[k] = x3, _pmdi(prob, x1, x2, x3)
+    return X, np.where(X3 == 0, X, X3), PMDI
 
-        prev_key = period
 
-    return pdsi_values, scpdsi_values, wet_idx, dry_idx, established
-
-
-def _self_calibrate(pdsi_values, sczindex_values,
-                    cal_start_year, cal_end_year, input_start_year):
-    dry_extreme = _pdsi_at_percentile(pdsi_values, 0.02)
-    dry_ratio = _PDSI_MIN / dry_extreme if dry_extreme != 0.0 else 1.0
-    wet_extreme = _pdsi_at_percentile(pdsi_values, 0.98)
-    wet_ratio = _PDSI_MAX / wet_extreme if wet_extreme != 0.0 else 1.0
-
-    for i in range(len(sczindex_values)):
-        if not np.isnan(sczindex_values[i]):
-            factor = wet_ratio if sczindex_values[i] >= 0 else dry_ratio
-            sczindex_values[i] *= factor
-
-    n = pdsi_values.shape[0]
-    established = np.full(n, np.nan)
-    scpdsi_vals = np.full(n, np.nan)
-    wet_idx = np.full(n, np.nan)
-    dry_idx = np.full(n, np.nan)
-
-    wet_m, wet_b = _duration_factors(sczindex_values, cal_start_year,
-                                      cal_end_year, input_start_year, "WET")
-    dry_m, dry_b = _duration_factors(sczindex_values, cal_start_year,
-                                      cal_end_year, input_start_year, "DRY")
-
-    pdsi_values, scpdsi_vals, wet_idx, dry_idx, established = \
-        _compute_scpdsi_inner(established, sczindex_values, scpdsi_vals,
-                              pdsi_values, wet_idx, dry_idx,
-                              wet_m, wet_b, dry_m, dry_b, False)
-
-    return sczindex_values, pdsi_values, scpdsi_vals
+def _self_calibrate(z, cal_start_year, cal_end_year, input_start_year):
+    """scPDSI, PHDI, PMDI and the Z-index after :cite:t:`wells_self-calibrating_2004`: duration factors from
+    the record, then Z scaled so that the 2nd and 98th percentile of the index are -4 and +4."""
+    cal = slice((cal_start_year - input_start_year) * 12, (cal_end_year - input_start_year + 1) * 12)
+    wet, dry = _duration_factors(z[cal], True), _duration_factors(z[cal], False)
+    lo, hi = np.quantile(_spells(z, wet, dry)[0][cal], [0.02, 0.98], method="inverted_cdf")
+    z = np.where(z >= 0, z * (_PDSI_MAX / hi if hi > 0 else 1), z * (_PDSI_MIN / lo if lo < 0 else 1))
+    return (*_spells(z, wet, dry), z)
 
 
 # ===========================================================================
@@ -891,14 +728,10 @@ def scpdsi(precip_time_series, pet_time_series, awc,
     if pad_months > 0:
         zindex = zindex[:original_length]
 
-    pdsi, phdi, pmdi = _pdsi_from_zindex(zindex)
-    final_pdsi = np.array(pdsi)
+    final_pdsi, _, _ = _pdsi_from_zindex(zindex)
 
-    zindex_adj, pdsi_sc, sc_pdsi_vals = _self_calibrate(
-        pdsi, zindex, calibration_start_year,
-        calibration_end_year, data_start_year)
-
-    sc_pdsi_final, phdi, pmdi = _pdsi_from_zindex(zindex_adj)
+    sc_pdsi_final, phdi, pmdi, zindex_adj = _self_calibrate(
+        zindex, calibration_start_year, calibration_end_year, data_start_year)
 
     return sc_pdsi_final, final_pdsi, phdi, pmdi, zindex_adj
 
@@ -939,7 +772,6 @@ def _bridge_gaps(p):
     The soil-water state needs a value in every month. A zero would invent a drought; the mean says
     "nothing unusual". The caller sets its results for the gap months to NaN.
     """
-    import warnings
     gap = p.isna()
     if gap.any():
         warnings.warn(f"{int(gap.sum())} month(s) without precipitation: taken as average for the soil-water state, "
@@ -973,9 +805,9 @@ def compute_scpdsi(prcp, pet, awc_mm=100, freq='MS',
     :param u_mm: stage-1 capacity [mm]. Default 9 (Ritchie 1972).
     Months without precipitation are NaN in the result (see :func:`palmer_water_balance`).
 
-    .. warning:: The duration factors are Palmer's fixed ones (0.897, 1/3). Only the Z-index is rescaled so
-       that the 2nd and 98th percentiles come to -4 and +4. Wells et al. (2004) also calibrate the
-       duration factors, so this is not the full scPDSI.
+    ``scpdsi``, ``phdi``, ``pmdi`` and ``zindex`` are self-calibrated after Wells et al. (2004): duration
+    factors and the range of the index come from the record. ``pdsi`` has Palmer's fixed factors. The
+    last months are provisional: an index value can change until it is clear which spell it belongs to.
 
     :return: pandas DataFrame.
         Single method: columns scpdsi, pdsi, phdi, pmdi, zindex
