@@ -70,7 +70,7 @@ Genealogy = `parents` edges. Render the graph from the registry; don't hand-draw
 2. ✅ **Registry + estimators.** Drivers from signatures (checked against `methods.xlsx`), curated family/parents/params; `PET`/`AET` estimators with least-squares `fit`, sklearn-compatible. Open: verify `calibrated` entries, GERICS validity notes; `Pipeline` moves to phase 3.
 3. ✅ **AET.** MARRMoT evap_1..23 (15 as single-store bucket models), FAO-56 Ks, Feddes, Budyko family, CR family (AA, Granger-Gray), `Pipeline`. Open: Morton CRAE → phase 5 (done); Burns 2026 taxonomy (done: aliases, ranks, source models); verify Granger-Gray constants, Feddes defaults, new DOIs.
 4. ✅ **Partitioning.** FAO-56 dual Kc, Shuttleworth-Wallace, soil E (Ritchie, Black, Boesten-Stroosnijder; Belmans open), interception (Gash, Rutter), snow sublimation (Kuzmin). Also: RDI/EDDI/ESI/aridity indices, `et.inspection`, AMBAV + FLUXNET readers, demo notebook 11. Open: Shuttleworth-Gurney resistances for SW.
-5. ✅ (partly) **Missing PET.** Done: Morton CRAE/CRWE (worked example reproduced), Turc-Wendling (two variants), Penman open water, McNaughton-Black. Open (need DVWK-M 238 / DWA-M 504 or originals): Turc-Ivanov, Richter, Haude monthly factors, Ernstberger, Flint & Childs α(θ).
+5. ✅ (partly) **Missing PET.** Done: Morton CRAE/CRWE (worked example reproduced), Turc-Wendling (two variants), Penman open water, McNaughton-Black. Dropped 2026-12-09: Turc-Ivanov, Richter, Haude monthly factors, Ernstberger.
 6. **Inspection + validity.** (inspection tools done in phase 4; first benchmark ICOS DE-Tha in notebook 11; more sites open) Elasticity, Sobol (SALib extra), permutation importance; benchmark against FLUXNET2015/ICOS/OzFlux, plus CAMELS for the water balance. Write the results back into the registry `validity` fields.
 
 7. ✅ (partly) **Ecophysiological / optimality AET and drought-index fixes** (2026-11-27). PT-JPL, PT-JPL-SM (JPL code), optimality ET of Tan et al. (2023) with the P model; ICOS fAPAR/PPFD/CO2; notebook 13. Two-stage evaporation option in Palmer's bucket (Shokri & Or 2011). Fixes: Haude daily inputs (`haude_daily`), index truncation at December, ICOS EBC window. PM-JPL (MOD16), STIC and TSEB-PT added 2026-11-27. Open: Purdy PET unit in f_TRM, Palmer drainage below field capacity.
@@ -80,8 +80,14 @@ Genealogy = `parents` edges. Render the graph from the registry; don't hand-draw
 9. **Drought indicators (2026-12-09).** Screened PyDRGHT, climate_indices, EDO/GDO and the Australian monitor; added CDI-v2, MSDI, percentile CDI, EDI, rank-standardised index, events, log-logistic SPEI. Open: CDI test at a site with long fAPAR (satellite) and soil water; low-flow index once ETkit reads discharge; heatwave index.
 
 ### Roadmap: what the three aims still need
-- **Collection:** German methods from DVWK-M 238 / DWA-M 504 (Turc-Ivanov, Richter, Ernstberger, Haude factors); open water and snow (lake models, sublimation beyond Kuzmin); hourly PM (ASCE hourly) as registry entries; fill `validity` from benchmarks.
-- **Feature importance for observation and model choice:** a one-call site report (`inspection.site_report`), value-of-information for sensors (skill with a measured driver vs a climatology/reanalysis substitute, and vs temporal resolution), model ranking that combines skill with right-for-the-right-reason (model vs data importance profiles), more climates (ICOS/FLUXNET sites from dry to cold), uncertainty (forcing, parameters, energy-balance closure of the reference), Sobol indices.
+- **Collection: complete enough** (decided 2026-12-09). No further methods for their own sake; the remaining German methods (Turc-Ivanov, Richter, Ernstberger, Haude monthly factors) are dropped. A method is added only if the meta-analysis needs it.
+- **Meta-analysis (main aim):** ET depends on the situation, through four controls: *water supply, energy, atmospheric demand, atmospheric transport*. Which control limits ET when and where, and which methods respond the way real ET does?
+  1. Map every method to the four controls in the registry.
+  2. Observed sensitivities per situation (wet/dry, windy/calm, wet/dry canopy), with uncertainty, instead of one ranking over the whole record.
+  3. The same for each method: judge by *sensitivity*, not only fit (Schymanski & Or 2017: PM can fit after calibration and still respond wrongly).
+  4. Sites that can tell the controls apart: add at least one dry, one windy and one cold or high site to DE-Tha and DE-RuS.
+  5. Write the result into the registry `validity`.
+  Later, if useful: sensor value-of-information, site report. Sobol indices dropped (they describe models, not ET).
 - **Easy access:** Sphinx rebuilt for ETkit (API pages, gallery 01–13, offline bibliography), importance analysis in the app, packaged release (PyPI, CITATION.cff, authors), CI.
 
 Each phase ships with tests (published worked examples where they exist).

@@ -1140,3 +1140,54 @@ written anew from the papers; no code was copied.
   turned SPI-3 from −0.67 into −2.82. Every window that contains a missing month is now NaN.
 - **Gamma SPI was NaN in months with exactly zero rain**, the driest case. It is now the probability of zero.
 - Still open: scPDSI and `palmer_water_balance` need complete series and still fill gaps with 0.
+
+## Focus on the meta-analysis; Schymanski & Or (2017) (2026-12-09)
+
+Guiding idea (C. Jackisch): ET is situational. It depends on water supply, energy, atmospheric demand
+and atmospheric transport, and Penman-type equations carry only part of that physics.
+
+### Schymanski & Or (2017, doi:10.5194/hess-21-685-2017)
+
+- **Claim:** a planar leaf exchanges sensible heat on both sides, the Penman-Monteith (PM) equation
+  counts one. In wind-tunnel tests without short-wave radiation PM gave up to about 50 % too little
+  latent heat. The error changes sign with radiation and temperature.
+- **Where the error enters:** in Monteith's step to the leaf. Penman's wet-surface equation is
+  consistent for a one-sided surface (soil, water). Penman's own limits are others: Δ taken at air
+  temperature, and net radiation treated as independent of surface temperature.
+- **Main consequence for ETkit:** calibrated resistances can hide the error, but the *sensitivities*
+  to the atmosphere stay wrong. So methods should be judged by sensitivity, not by fit alone.
+- **In the code:** pyet's `pm` already has the correction as `a_sh`, `a_s` (default 1, 1 = PM; 2, 1 =
+  leaf with stomata on one side). The long-wave feedback (their Rlin) is not included. Do not set
+  `a_sh=2` with FAO-56 resistances: those were fitted to the one-sided form.
+
+### Exploratory checks (scratch code, not in the repository)
+
+**PM sensitivities.** DE-Tha, May–Sep, 321 days without rain, forest aerodynamic resistance, r_s
+constant and fitted so that mean ET equals the tower's, soil heat flux neglected:
+
+| form | elasticity to Rn | to wind | per K (ea fixed) | KGE |
+|:--|--:|--:|--:|--:|
+| PM | 0.31 | −0.13 | 10.3 % | 0.19 |
+| corrected, a_sh=2, a_s=1 | 0.18 | −0.05 | 11.6 % | 0.10 |
+
+Same mean ET, different sensitivities, as the paper predicts. The correction does not improve the fit
+here; a big leaf with constant r_s is too crude to decide which is right.
+
+**Four controls in observed ET.** Partial correlations, May–Sep days without rain, 5–95 % month bootstrap:
+
+| | DE-Tha, all | DE-Tha, dry soil | DE-RuS, all | DE-RuS, dry soil |
+|:--|:--|:--|:--|:--|
+| energy (Rn) | 0.44 [0.29, 0.54] | 0.43 [0.24, 0.59] | 0.58 [0.45, 0.68] | 0.63 [0.47, 0.77] |
+| demand (VPD) | 0.18 [0.06, 0.35] | 0.40 [0.24, 0.61] | 0.15 [−0.02, 0.32] | 0.18 [−0.04, 0.40] |
+| transport (wind) | 0.05 [−0.08, 0.16] | 0.22 [0.07, 0.38] | −0.11 [−0.22, 0.04] | −0.05 [−0.20, 0.17] |
+| water (soil water) | 0.05 [−0.13, 0.48] | 0.75 [0.56, 0.83] | 0.24 [0.00, 0.46] | 0.27 [−0.12, 0.59] |
+
+- Averaged over all days, soil water at DE-Tha looks irrelevant; on dry soil it is the strongest
+  control. This is the pattern the situational idea predicts.
+- **Not robust:** with the mean seasonal cycle removed (and classes taken from the anomalies) the
+  DE-Tha value turns to −0.51. No day of the dry summer 2022 passes the filter. At DE-RuS the pattern
+  is not significant.
+- Only energy is a clear control at both sites. Wind is weak or absent. Both sites are humid and
+  temperate and cannot test the transport control.
+- **Conclusion:** the idea is plausible but not shown by our data yet. It needs sites where the
+  controls differ.
