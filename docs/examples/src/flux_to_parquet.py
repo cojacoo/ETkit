@@ -26,6 +26,12 @@ SITES = {  # site: (file, latitude, longitude, elevation, citation)
                "Schmidt, M., Bagheri, S., Becker, N., Dolfus, D., Esser, O., Graf, A., Haustein, A., Kettler, M., "
                "Kummer, S., Mattes, J. (2026). Fluxnet Product from Selhausen Juelich, 2010-12-31–2025-12-31, "
                f"FLUXNET, {HANDLE}DF9wgec1dJdE4eC5Mogcrwvs"),
+    "IT-Tor": ("ICOS_IT-Tor_FLUXNET_FLUXMET_HH_2008-2025_v1.3_r1.zip", 45.84444, 7.578055, 2168.0,
+               "Galvagno, M., Cremonese, E., Morra di Cella, U. (2026). Fluxnet Product from Torgnon, "
+               f"2007-12-31–2025-12-31, FLUXNET, {HANDLE}UGDDZGl6KrAT9o8L3QoeVVWc"),
+    "FR-FBn": ("ICOS_FR-FBn_FLUXNET_FLUXMET_HH_2008-2025_v1.3_r1.zip", 43.24079, 5.67865, 436.0,
+               "Simioni, G., Marloie, O., Martin - Saint Paul, N. (2026). Fluxnet Product from Font-Blanche, "
+               f"2007-12-31–2025-12-31, FLUXNET, {HANDLE}bXhPfX781_zmtXAPwWbt74iR"),
 }
 
 
@@ -35,7 +41,7 @@ def daily(hh):
     out["tmax"], out["tmin"] = hh.tmean.resample("D").max(), hh.tmean.resample("D").min()
     out["le_measured"] = hh.le_qc.eq(0).resample("D").mean()
     out["rn_measured"] = hh.rn.notna().resample("D").mean()
-    return out.loc[out.tmean.first_valid_index():out.tmean.last_valid_index()].astype("float32")
+    return out.loc[out.tmean.first_valid_index():out.tmean.last_valid_index()].dropna(axis=1, how="all").astype("float32")
 
 
 if __name__ == "__main__":

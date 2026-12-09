@@ -1303,3 +1303,26 @@ At SN-Dhr within July–October the water effect below the threshold is 0.15 [�
   `docs/examples/data/flux/` (3 sites, 2.5 MB, from 484 MB of zips). Citation and licence are in `df.attrs`.
   Values are means of all half-hours, gap-filled ones included; `le_measured` gives the measured share.
 - The portal lists Tagesson, Merbold and Coyle twice; the duplicates were removed from the BibTeX.
+
+### Torgnon and Font-Blanche added (2026-12-10)
+
+Same method, June–September, files [fluxnet_tor_2026, fluxnet_fbn_2026].
+
+| site | ET | water measure | skill in unseen years | verdict |
+|:--|:--|:--|--:|:--|
+| IT-Tor, 2168 m, 18 years | corrected | soil water level 2, threshold 19.7 (18.7–21.1) vol-% | 0.17 | weak gate |
+| IT-Tor | corrected | level 1 | 0.01 | not shown |
+| IT-Tor | uncorrected | level 2 | 0.06 | hardly shown |
+| FR-FBn, 17 years | uncorrected | rain of the previous 30 days | 0.41 | strong water control, no threshold |
+| FR-FBn | uncorrected | rain of 60 / 90 days | 0.36 / 0.27 | same |
+
+- **IT-Tor:** ET/PT (July–September) rises only from 0.88 in the driest fifth of days to 1.05 in the wettest.
+  ET stays near the energy-set rate; water trims it. Starting the season in May removes the skill (0.06).
+- **FR-FBn:** the fitted threshold sits at the upper end of the search range (95 % of days below it), so
+  ET rises with rain throughout and there is no water-sufficient state to separate. The file has no soil
+  water and no soil heat flux, hence no energy-balance-corrected ET.
+- **Sites with soil water in order of skill:** SN-Dhr 0.42, DE-Tha 2019–2025 0.30, IT-Tor 0.17, DE-RuS 0.16.
+  The gate is strongest at the driest site. Sites differ in season, sensor depth and record length, so this is an
+  ordering, not a test.
+- The portal's column list for a file is only a preview (it omits soil water even where present), and the station
+  metadata list sensors, not the file's content. Availability is known only after download.

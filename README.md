@@ -328,6 +328,10 @@ Most pyet methods are benchmarked against FAO-56 (Allen et al., 1998), McMahon e
   - Schmidt, M., Bagheri, S., Becker, N., Dolfus, D., Esser, O., Graf, A., Haustein, A., Kettler, M., Kummer, S.,
     Mattes, J. (2026). Fluxnet Product from Selhausen Juelich, 2010-12-31–2025-12-31, FLUXNET,
     https://hdl.handle.net/11676/DF9wgec1dJdE4eC5Mogcrwvs
+  - Galvagno, M., Cremonese, E., Morra di Cella, U. (2026). Fluxnet Product from Torgnon, 2007-12-31–2025-12-31,
+    FLUXNET, https://hdl.handle.net/11676/UGDDZGl6KrAT9o8L3QoeVVWc
+  - Simioni, G., Marloie, O., Martin - Saint Paul, N. (2026). Fluxnet Product from Font-Blanche,
+    2007-12-31–2025-12-31, FLUXNET, https://hdl.handle.net/11676/bXhPfX781_zmtXAPwWbt74iR
 - References of all methods: `docs/etkit_references.bib` (ETkit additions) and pyet's Zotero library
   (downloaded by `docs/conf.py`); `et.info(name)` lists the keys.
 

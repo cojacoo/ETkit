@@ -86,7 +86,7 @@ Genealogy = `parents` edges. Render the graph from the registry; don't hand-draw
   1. Map every method to the four controls in the registry.
   2. Observed sensitivities per situation (wet/dry, windy/calm, wet/dry canopy), with uncertainty, instead of one ranking over the whole record.
   3. The same for each method: judge by *sensitivity*, not only fit (Schymanski & Or 2017: PM can fit after calibration and still respond wrongly).
-  4. Sites that can tell the controls apart. In use: SN-Dhr (dry), DE-Tha, DE-RuS. Dropped for missing data: CH-Aws, UK-AMo. Next: IT-Tor (high), FR-FBn (windy, Mediterranean).
+  4. Sites that can tell the controls apart. In use: SN-Dhr (dry), DE-Tha, DE-RuS. Dropped for missing data: CH-Aws, UK-AMo. Added: IT-Tor (high), FR-FBn (Mediterranean; its file has no soil water or soil heat flux, so only rain as water measure).
   5. Write the result into the registry `validity`.
   Later, if useful: sensor value-of-information, site report. Sobol indices dropped (they describe models, not ET).
 - **Easy access:** Sphinx rebuilt for ETkit (API pages, gallery 01–13, offline bibliography), importance analysis in the app, packaged release (PyPI, CITATION.cff, authors), CI.
