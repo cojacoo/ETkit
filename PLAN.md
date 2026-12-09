@@ -82,7 +82,7 @@ Genealogy = `parents` edges. Render the graph from the registry; don't hand-draw
 ### Roadmap: what the three aims still need
 - **Collection: complete enough** (decided 2026-12-09). No further methods for their own sake; the remaining German methods (Turc-Ivanov, Richter, Ernstberger, Haude monthly factors) are dropped. A method is added only if the meta-analysis needs it.
 - **Meta-analysis (main aim):** ET depends on the situation, through four controls: *water supply, energy, atmospheric demand, atmospheric transport*. Which control limits ET when and where, and which methods respond the way real ET does?
-  0. **Water comes first** (C. Jackisch): soil water is the prerequisite for much of ET, not one control among four. So test it as a *gate*: estimate the soil-water threshold below which ET/PET falls, then rank energy, demand and transport above and below it. Pooled correlations hide this.
+  0. **Water comes first** (C. Jackisch): soil water is the prerequisite for much of ET, not one control among four. So test it as a *gate*: estimate the soil-water threshold below which ET/PET falls, then rank energy, demand and transport above and below it. Pooled correlations hide this. *First test done 2026-12-09 (`inspection.water_gate`): clear at DE-Tha, not shown at DE-RuS. Needs SN-Dhr and the long DE-Tha record.*
   1. Map every method to the four controls in the registry.
   2. Observed sensitivities per situation (wet/dry, windy/calm, wet/dry canopy), with uncertainty, instead of one ranking over the whole record.
   3. The same for each method: judge by *sensitivity*, not only fit (Schymanski & Or 2017: PM can fit after calibration and still respond wrongly).

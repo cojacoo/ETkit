@@ -3,6 +3,7 @@
 >>> et.inspection.evaluate({"PT": et.PET("priestley_taylor"), ...}, X, y_obs)
 >>> et.inspection.elasticity(et.PET("pm_fao56"), X)
 >>> et.inspection.permutation_importance(et.AET("evap_19"), X, y_obs, block="Y")
+>>> et.inspection.water_gate(et_obs, pet, soil_water)   # below which soil water does ET fall?
 
 For stateless (PET) estimators ``sklearn.inspection.permutation_importance``
 also works; for bucket models use the blocked version here, which shuffles
@@ -346,3 +347,75 @@ def seasonal_lags(y, X, drivers, max_lag=60):
         best = max(r, key=lambda k: r[k] if np.isfinite(r[k]) else -9)
         rows[d] = dict(lag_days=best, r=r[best], r_at_lag0=r[0])
     return pd.DataFrame(rows).T
+
+
+# ---------------------------------------------------------------------------
+# Situational control: is there water? Then what else limits ET?
+# ---------------------------------------------------------------------------
+
+def _gate_fit(f, water, month):
+    """Least squares of f = month mean − slope · max(threshold − water, 0), slope ≥ 0."""
+    groups = [month == m for m in np.unique(month)]
+    flat = sum(((f[g] - f[g].mean()) ** 2).sum() for g in groups)
+    best = (flat, np.nan, 0.0)
+    for c in np.quantile(water, np.linspace(0.05, 0.95, 46)):
+        x = np.maximum(c - water, 0)
+        xd, fd = x.copy(), f.copy()
+        for g in groups:
+            xd[g] -= x[g].mean()
+            fd[g] -= f[g].mean()
+        sxx = (xd ** 2).sum()
+        slope = max(-(xd @ fd) / sxx, 0.0) if sxx > 1e-12 else 0.0
+        sse = ((fd + slope * xd) ** 2).sum()
+        if sse < best[0]:
+            best = (sse, c, slope)
+    return best[1], best[2]
+
+
+def water_gate(et, reference, water, n_boot=200, random_state=0):
+    """Soil water as the gate of ET: below which threshold does ET/reference fall?
+
+    Fits ET/reference = level of the calendar month − slope · max(threshold − water, 0).
+    The monthly levels take up season and phenology, which would otherwise pass for a
+    soil-water effect. Pass days without rain and interception only (daily Series).
+
+    et : observed ET; reference : PET or another energy-based rate; water : soil water.
+
+    Returns a Series:
+
+    - threshold, slope; lo, hi: 5–95 % range of the threshold from resampling whole years;
+    - found: share of the resamples that contain a gate at all;
+    - skill: 1 − SSE(gate)/SSE(monthly levels only), each year predicted from the others.
+      ≤ 0: the gate does not help in years it has not seen, so do not believe it;
+    - dry_share: share of days below the threshold. Near 0.95: limited almost always, and
+      the true threshold may lie above the observed range.
+    """
+    d = pd.DataFrame({"et": et, "ref": reference, "w": water}).dropna()
+    d = d[d.ref > 0.5]                                   # the ratio is meaningless when the reference is ~0
+    f, w = (d.et / d.ref).to_numpy(), d.w.to_numpy()
+    month, year = d.index.month.to_numpy(), d.index.year.to_numpy()
+    years = np.unique(year)
+    c, slope = _gate_fit(f, w, month)
+
+    sse_gate = sse_flat = 0.0
+    for y in years:
+        tr, te = year != y, (year == y) & np.isin(month, month[year != y])
+        if not te.any():
+            continue
+        cy, sy = _gate_fit(f[tr], w[tr], month[tr])
+        lim = lambda v: sy * np.maximum(cy - v, 0) if sy > 0 else np.zeros(len(v))
+        for m in np.unique(month[te]):
+            a, b = tr & (month == m), te & (month == m)
+            sse_flat += ((f[b] - f[a].mean()) ** 2).sum()
+            sse_gate += ((f[b] - (f[a] + lim(w[a])).mean() + lim(w[b])) ** 2).sum()
+
+    rng = np.random.default_rng(random_state)
+    boot = []
+    for _ in range(n_boot):
+        i = np.concatenate([np.flatnonzero(year == y) for y in rng.choice(years, len(years))])
+        boot.append(_gate_fit(f[i], w[i], month[i])[0])
+    boot = np.array(boot)
+    lo, hi = np.nanquantile(boot, [0.05, 0.95]) if np.isfinite(boot).any() else (np.nan, np.nan)
+    return pd.Series(dict(threshold=c, lo=lo, hi=hi, slope=slope, found=np.isfinite(boot).mean(),
+                          skill=1 - sse_gate / sse_flat if sse_flat > 0 else np.nan,
+                          dry_share=(w < c).mean(), n=len(d), years=len(years)))

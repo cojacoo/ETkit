@@ -1191,3 +1191,65 @@ here; a big leaf with constant r_s is too crude to decide which is right.
   temperate and cannot test the transport control.
 - **Conclusion:** the idea is plausible but not shown by our data yet. It needs sites where the
   controls differ.
+
+## Soil water as the gate of ET: first test (2026-12-09)
+
+Hypothesis (C. Jackisch): soil water is the prerequisite for much of ET. `inspection.water_gate` fits
+ET/reference = level of the calendar month − slope · max(threshold − soil water, 0). The monthly levels
+keep season and phenology from passing as a soil-water effect. The skill is computed in years the fit
+has not seen. Reference: Priestley-Taylor with measured Rn. Days: May–Sep, < 0.5 mm rain on the day and
+the day before. Analysis run as a scratch script; the function is in the package.
+
+### Is there a gate?
+
+| | threshold [vol-%] | 5–95 % | skill in unseen years | days below |
+|:--|--:|:--|--:|--:|
+| DE-Tha, mean of 4 levels, 369 days, 6 years | 6.1 | 5.9–6.4 | 0.32 | 53 % |
+| DE-RuS, mean of 5 levels, 450 days, 8 years | 19.0 | 17.6–33.8 | 0.06 | 13 % |
+
+- **DE-Tha: yes.** Every single level gives 5.9–6.4 vol-% and skill 0.27–0.31. The result holds with
+  uncorrected ET, without 2022 and with VPD in the regression (slope 0.205 → 0.170 per vol-%). So it is
+  not only dry air.
+- **DE-RuS: not shown.** The threshold is uncertain and the skill is close to 0; at single levels it
+  can be negative. Crop rotation and deep, loamy soil are plausible reasons, untested.
+
+### What controls ET on either side (DE-Tha)?
+
+Partial correlations with tower ET, month means removed, 5–95 % month bootstrap:
+
+| | below (153 days) | above (152 days) |
+|:--|:--|:--|
+| water | **0.71** [0.50, 0.79] | −0.10 [−0.26, 0.24] |
+| energy | 0.20 [0.02, 0.36] | **0.39** [0.26, 0.51] |
+| demand | 0.38 [0.27, 0.52] | 0.36 [0.27, 0.45] |
+| wind | 0.14 [−0.01, 0.30] | 0.14 [0.01, 0.28] |
+
+The threshold and these values come from the same days. RH is missing for all of 2022, which is therefore
+not in this table. This replaces the exploratory table above: the sign change seen there came from
+sorting days by their anomaly from the month instead of by actual soil water.
+
+### Which methods reproduce it (DE-Tha)?
+
+Slope of ET/PT below 6.1 vol-% (tower 0.22 per vol-% in 2024–26); buckets calibrated to tower ET
+2021–23, tested 2024–26:
+
+| method | slope | ET/PT above threshold | ET/PT below 5 vol-% |
+|:--|--:|--:|--:|
+| **tower** | **0.22** | **0.47** | **0.28** |
+| linear buckets evap_3, evap_7 | 0.27 | 0.58 | 0.28 |
+| bucket evap_11 | 0.40 | 0.63 | 0.20 |
+| bucket evap_5 | 0.07 | 0.49 | 0.40 |
+| bucket lascam | 0.05 | 0.49 | 0.43 |
+| pt_jpl_sm | 0.05 | 0.89 | 0.86 |
+| pt_jpl | 0.04 | 0.90 | 0.89 |
+| pm_fao56 | −0.04 | 0.95 | 1.07 |
+
+- The atmosphere-driven methods do not see the gate. FAO-56 goes up when the soil dries. For a
+  *potential* rate that is correct; it is wrong to read it as ET.
+- PT-JPL-SM takes measured soil water and still hardly reacts (default wilting point and field capacity).
+- lascam fits the mean best but misses the response in the test years: fit is not response.
+
+### Limits
+
+One site carries the result. A correlation with soil water in the top metre cannot separate it from
+unmeasured stores, and ET also draws the soil down. Next: DE-Tha 1996–2026 and SN-Dhr.
