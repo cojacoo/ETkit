@@ -59,18 +59,28 @@ def simulate(X, obs, days):
     return pd.DataFrame({k: np.asarray(v) for k, v in out.items()}, index=X.index)
 
 
-def analyse(site):
-    obs, water, months, years = SITES[site]
-    X = load(site)
+def select(X, obs, water, months, years):
+    """Days of the season without rain, with measured latent heat and all controls."""
     days = (X.index.month.isin(list(months)) & (X.precip < 0.5) & (X.precip.shift(1) < 0.5) & (X.le_measured >= 0.5)
             & X[[obs, "pt", "vpd", "wind", water]].notna().all(axis=1))
-    if years:
-        days &= (X.index.year >= years[0]) & (X.index.year <= years[1])
+    return days & (X.index.year >= years[0]) & (X.index.year <= years[1]) if years else days
+
+
+def thresholds(X, obs, water, days):
+    """Soil-water threshold per day, fitted to the other half of the years (odd/even)."""
     odd = X.index.year % 2 == 1
     limit = pd.Series(np.nan, index=X.index)
     for half in (odd, ~odd):
         s = X[days & ~half]
         limit[half] = et.inspection.water_gate(s[obs], s.pt, s[water], n_boot=2).threshold
+    return limit
+
+
+def analyse(site):
+    obs, water, months, years = SITES[site]
+    X = load(site)
+    days = select(X, obs, water, months, years)
+    limit = thresholds(X, obs, water, days)
     C = pd.DataFrame({"water": X[water], "energy": X.rn, "demand": X.vpd, "transport": X.wind})
     sim = simulate(X, obs, days)
     rows, notes = [], []

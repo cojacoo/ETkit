@@ -425,7 +425,8 @@ def control_response(et, controls, n_boot=200, random_state=0):
     """How strongly ET responds to each control within one situation, in % of its mean per standard deviation.
 
     Multiple regression of ET on the ``controls`` (DataFrame, e.g. water, energy, demand, transport), all
-    taken as deviations from the calendar month's mean, so that season and phenology do not count. Pass
+    taken as deviations from the calendar month's mean (sub-daily data: from the month's mean for that hour),
+    so that season, phenology and time of day do not count. Pass
     the days of one situation, e.g. those below the threshold of :func:`water_gate`. ``et`` may be
     observed or computed by a method: on the same days the results compare directly. Method ET is free of
     noise, so compare these responses and not correlations.
@@ -434,7 +435,8 @@ def control_response(et, controls, n_boot=200, random_state=0):
     control: response, lo, hi (5–95 %, resampling whole months of the record), and sd of the control.
     """
     d = pd.concat([pd.Series(et, name="_et"), controls], axis=1).dropna()
-    dev = d - d.groupby(d.index.month).transform("mean")
+    season = [d.index.month, d.index.hour] if len(np.unique(d.index.hour)) > 1 else d.index.month
+    dev = d - d.groupby(season).transform("mean")
     sd, mean = dev[controls.columns].std(), d["_et"].mean()
 
     def fit(x):

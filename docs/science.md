@@ -1402,3 +1402,89 @@ Five sites, and no site is windy *and* wet. Correlated controls share their effe
 below it; the cross-fit reduces but does not remove this. At FR-FBn rain is both the water measure and the buckets' input.
 Priestley-Taylor-driven buckets and the observed response both use the same measured Rn. Methods are uncalibrated apart from the buckets, so only their
 relative response is judged, not their level. Canopy wetness is not tested (rain days are left out).
+
+## Wet and dry canopy, half-hourly (2026-12-10)
+
+Script `docs/examples/src/et_wet_canopy.py`. Wet: ≥ 0.4 mm of measured rain in 2.5 h; dry: none in 24 h. Measured fluxes only, May–Sep
+(IT-Tor Jun–Sep, FR-FBn all year). True LE lies roughly between measured LE (gas analysers lose signal in rain) and
+the residual Rn − G − H (takes the whole closure gap). The three open-path sites measure only *after* rain.
+
+Wet canopy, daytime [W m-2]; "Penman" has r_s = 0 and the tower's own aerodynamic resistance:
+
+| site | LE – residual | H downward, wet / dry | Penman | its energy part | FAO-56 | Priestley-Taylor |
+|:--|:--|:--|--:|--:|--:|--:|
+| DE-Tha | 67–137 | 65 % / 15 % | 154 | 82 | 75 | 103 |
+| FR-FBn | 131–161 | 46 % / 12 % | 228 | 118 | 107 | 148 |
+| DE-RuS | 128–169 | 29 % / 23 % | 202 | 128 | 128 | 160 |
+| IT-Tor | 138–154 | 16 % / 7 % | 184 | 130 | 123 | 163 |
+| UK-AMo | 23–59 | 26 % / 12 % | 87 | 52 | 49 | 65 |
+
+- **The air pays for evaporation from wet forest.** At DE-Tha sensible heat flows down in 65 % of wet daytime and 96 % of wet
+  night half-hours. At night Rn − G is −6 W m-2, so Priestley-Taylor gives −5 where LE is positive (10 measured, 28 by residual);
+  Penman gives 31, FAO-56 7. Nights are also downward when dry, so the daytime contrast is the evidence.
+- **By day Penman with r_s = 0 is too high at all five sites**, above even the residual. The expectation that Penman works best on a
+  wet canopy is not confirmed by day. A partly wet canopy is the plausible reason, but Penman stays at or above the mean LE with rain
+  falling: DE-Tha 95 against 43–98. There it is inside the range; at UK-AMo (57 against 14–38) it is not.
+- **Wind, by day, matters more when wet** [W m-2 per m s-1, wet against dry]. By measured LE: DE-RuS +20 / −2, FR-FBn +10 / +2,
+  IT-Tor +9 / −3, but DE-Tha +3 / +5 and UK-AMo −1 / −1. By the residual the wet value is higher at all five. The LE result comes from
+  open-path sites after rain, whose sensors dry faster in wind: possible selection.
+- Night wind responses of the residual are large on dry canopies too (DE-Tha 11, wet 12), so they are no sign of wet-canopy evaporation.
+
+## Thermal and fAPAR methods against observed responses (2026-12-10)
+
+Script `docs/examples/src/et_controls_thermal.py`. Response to soil water on dry soil [% of mean ET per standard deviation]:
+
+| site (days) | observed | STIC | PT-JPL | PT-JPL-SM | PM-JPL | TSEB-PT |
+|:--|--:|--:|--:|--:|--:|--:|
+| FR-FBn (1340) | +40 | +1 | | | | |
+| DE-Tha (163) | +19 | 0 | +1 | +2 | +2 | 0 |
+| IT-Tor (520) | +6 | +1 | | | | |
+| DE-RuS (242) | +21 | +6 | | | | |
+
+- **None sees dry soil well,** though surface temperature and humidity are meant to. STIC picks up about a third at DE-RuS. Means on dry days
+  are far too high: STIC 5.3 against 1.1 mm/d at FR-FBn, 4.8 against 2.4 at DE-Tha; TSEB-PT 5.3 there.
+- PM-JPL replaces soil water by dry air and overshoots: demand −17 at DE-Tha where real ET has +6.
+- **Caution:** STIC and TSEB-PT are our own implementations and not checked against reference code. Daily means include nights. A method
+  that ignores its main input this much calls for a check of the implementation before the method is blamed.
+
+## Soil-evaporation physics: Or et al. (2013), Lehmann & Or (2024) (2026-12-10)
+
+[or_advances_2013, lehmann_analytical_2024]; stage-2 rate already from [shokri_what_2011].
+
+**What they say.** Stage 1: capillary flow keeps the surface supplied and evaporation follows the atmosphere while the surface dries;
+it is *not* proportional to surface soil water. It ends when the drying front passes a characteristic depth L_C set by soil texture (sand
+0.1–0.3 m, silt loam 0.6–0.8 m). Stage 2: vapour diffusion, set by the soil and hardly by the atmosphere. Above about 5 mm/d the rate falls
+already in stage 1. Drainage after rain shelters water from evaporation, so small showers on dry loam lose the largest share.
+
+**Consistency of ETkit's methods**
+
+| method | verdict |
+|:--|:--|
+| `ritchie` | consistent: two stages, stage 2 independent of demand. Not: U is a fixed parameter instead of L_C; no drainage |
+| `fao56_dual_kc` | consistent in form (REW/TEW); layer depth prescribed (0.1 m), no drainage during drying |
+| `shokri_or` | stage-2 rate from this group; a factor 4 below the paper's own limits is unresolved |
+| `boesten_stroosnijder` | partly: ΣE = β√ΣEp makes stage 2 depend on demand |
+| `black` | no stage 1 |
+| `evap_3`, `water_gate` | consistent in form: plateau, then decline |
+| `evap_7`, `evap_5` | not consistent: proportional to storage from the first drop |
+| `evap_19` (lascam), `evap_11` | between: curved, no plateau or only near saturation |
+| PET methods | stage 1 only, by definition |
+
+None has a texture-based threshold, the decline at high demand, or drainage competing with evaporation.
+
+**Two predictions tested on our sites** (whole ET, vegetation included, so this is analogy and not proof):
+
+| | SN-Dhr | DE-Tha | IT-Tor | DE-RuS |
+|:--|--:|--:|--:|--:|
+| skill, straight line in soil water | 0.41 | −0.29 | 0.10 | 0.00 |
+| skill, plateau then decline | 0.48 | 0.30 | 0.17 | 0.16 |
+| threshold, low / high demand [vol-%] | 8.1 / 7.3 | 5.9 / 5.9 | 20.1 / 19.4 | 11.6 / 10.3 |
+
+- **Plateau: confirmed** at all four sites. ET is not proportional to soil water.
+- **Threshold rising with demand** (expected from e = e0 K/(e0 + K)): **not found**; the ranges overlap everywhere.
+- The negative response to dry air (SN-Dhr, DE-RuS) is not explained by that equation either: there e always rises with e0. The "Buckingham effect"
+  (high demand breaks the capillary supply) would do it, beside stomata and dry vegetation.
+- Transpiration draws from roots below L_C, so on vegetated sites the threshold is not L_C.
+
+**Open:** predict each site's threshold from soil texture alone (their critical water content), without any ET data, and compare with the
+fitted 6–20 vol-%. Needs the sites' soil texture.

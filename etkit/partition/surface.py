@@ -11,7 +11,7 @@ def _series(x, like):
 
 
 def ritchie(ep, precip, u=9.0, alpha=3.5):
-    """Two-stage soil evaporation of :cite:t:`ritchie_model_1972`.
+    """Two-stage soil evaporation of :cite:t:`ritchie_model_1972` (physics: :cite:t:`or_advances_2013`).
 
     Stage 1 (energy-limited): E = Ep until U [mm] has evaporated since wetting.
     Stage 2 (soil-limited): E = α(√t − √(t−1)), t = days in stage 2,
