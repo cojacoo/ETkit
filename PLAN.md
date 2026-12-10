@@ -19,4 +19,4 @@ which methods respond as real ET does. What exists is described in the [README](
 3. **The optimality model** (Tan et al. 2023) in the comparison of responses.
 4. **Results into the registry:** tell users of `et.info(name)` where a method was found to respond well or badly.
 5. **CDI** against the maps of the European Drought Observatory.
-6. **Release:** first public version, then PyPI and the documentation site.
+6. **Release:** first version on PyPI (the workflow `publish.yml` runs when a GitHub release is published).

@@ -44,17 +44,17 @@ def load(site):
     return X
 
 
-def simulate(X, obs, days):
+def simulate(X, obs, days, methods=METHODS, buckets=BUCKETS):
     """ET of every method on all days; buckets fitted to the odd years' selected days."""
     out = {}
     forcing = X.drop(columns=["g"], errors="ignore")        # G is missing or gap-filled at some sites
     forcing.attrs = X.attrs
-    for m in METHODS:
+    for m in methods:
         out[m] = et.PET(m).predict(forcing) if et.registry.get(m).kind == "PET" else et.AET(m).predict(forcing)
     b = pd.DataFrame({"precip": X.precip.fillna(0), "pet": X.pt.interpolate().bfill().clip(lower=0)})
     b.attrs = X.attrs
     y = X[obs].where(days & (X.index.year % 2 == 1))
-    for m in BUCKETS:
+    for m in buckets:
         out[m] = et.AET(m).fit(b, y).predict(b)
     return pd.DataFrame({k: np.asarray(v) for k, v in out.items()}, index=X.index)
 

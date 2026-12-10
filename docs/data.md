@@ -46,6 +46,8 @@ FLUXNET daily files (download them yourself after accepting the licence).
   - Schmidt, M., Bagheri, S., Becker, N., Dolfus, D., Esser, O., Graf, A., Haustein, A., Kettler, M., Kummer, S.,
     Mattes, J. (2026). ETC L2 Fluxnet (half-hourly) from Selhausen Juelich, 2018-12-31–2026-08-31, ICOS RI,
     https://hdl.handle.net/11676/Lq3pJflCf5HZs-gm-b-W03q9.
+- **Half-hourly data in this repository** (`docs/examples/data/halfhourly/*.parquet`, for the app): subset of the two ICOS products cited above
+  (CC BY 4.0), written by `analysis/halfhourly_to_parquet.py`.
 - **Daily flux data in this repository** (`docs/examples/data/flux/*.parquet`, read with `pd.read_parquet`, needs
   `pip install -e .[data]`): derived from ICOS FLUXNET products (CC BY 4.0; aggregated to daily values, subset of
   variables). The citation is in `df.attrs["citation"]`. Cite:

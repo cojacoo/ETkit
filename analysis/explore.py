@@ -2,6 +2,8 @@
 
     p = prepare("DE-Tha"); information(p, ["pm_fao56", "lascam"], "dry soil").show()
 """
+from functools import lru_cache
+
 import numpy as np
 import pandas as pd
 import plotly.express as px
@@ -12,7 +14,19 @@ et = E.et
 STATIONS = {"SN-Dhr": "SN-Dhr Dahra (savanna)", "FR-FBn": "FR-FBn Font-Blanche (Mediterranean forest)",
             "DE-Tha": "DE-Tha Tharandt (spruce forest)", "IT-Tor": "IT-Tor Torgnon (alpine meadow)",
             "DE-RuS": "DE-RuS Selhausen (crops)"}
-METHODS = E.METHODS + E.BUCKETS
+_ALL = et.registry.METHODS.items()
+_TAKEN = {et.registry.get(m).name for m in E.BUCKETS}
+METHODS = ([n for n, m in _ALL if m.kind == "PET" and "daily" in m.timestep]       # all that run on the daily station data
+           + [n for n, m in _ALL if m.family == "complementary" and not n.startswith("morton")]
+           + E.BUCKETS + [n for n, m in _ALL if m.family == "bucket" and n not in _TAKEN])
+
+
+def label(method):
+    """Readable name: family and, for buckets, the model they come from."""
+    m = et.registry.get(method)
+    return f"{m.family}: {m.alias or m.name}"
+
+
 DATA_SERIES = {"soil water": None, "net radiation": "rn", "temperature": "tmean", "dry air (VPD)": "vpd", "wind": "wind"}
 STATES = ["all days", "dry soil", "wet soil"]
 MEASURED = "measured ET"
@@ -30,6 +44,25 @@ def prepare(station):
     return dict(station=station, full=full, table=table, dry=dry, citation=X.attrs.get("citation", ""))
 
 
+@lru_cache(maxsize=100)
+def run(station, method):
+    """One more method at a station, on all days."""
+    observed, water, months, years = E.SITES[station]
+    X = E.load(station)
+    bucket = et.registry.get(method).family == "bucket"
+    days = E.select(X, observed, water, months, years)
+    return E.simulate(X, observed, days, [] if bucket else [method], [method] if bucket else [])[method]
+
+
+def extend(p, methods):
+    """``p`` with the methods that ``prepare`` has not calculated yet."""
+    new = pd.DataFrame({m: run(p["station"], m) for m in methods if m not in p["full"]})
+    if new.empty:
+        return p
+    table = p["table"].join(new).dropna()
+    return {**p, "full": p["full"].join(new), "table": table, "dry": p["dry"].reindex(table.index)}
+
+
 def choose(p, state):
     t = p["table"]
     return {"all days": t, "dry soil": t[p["dry"]], "wet soil": t[~p["dry"]]}[state]
@@ -37,7 +70,7 @@ def choose(p, state):
 
 def course(p, methods):
     """Monthly means of measured and computed ET, months with at least 20 measured days."""
-    full = p["full"][[MEASURED, *methods]]
+    full = extend(p, methods)["full"][[MEASURED, *methods]]
     full = full[full[MEASURED].notna()]
     monthly = full.resample("MS").mean()[full[MEASURED].resample("MS").count() >= 20]
     fig = px.line(monthly.resample("MS").mean(), title="Monthly mean ET", labels={"value": "mm/d", "index": "", "variable": ""})
@@ -46,7 +79,7 @@ def course(p, methods):
 
 def information(p, methods, state="all days"):
     """What each method and each data series tells about measured ET, the season taken out [%]."""
-    t = choose(p, state)
+    t = choose(extend(p, methods), state)
     t = t - t.groupby(t.index.month).transform("mean")
     test = t[t.index.year % 2 == 0]                                # the buckets are calibrated on the odd years
     if len(test) < 60:
@@ -64,7 +97,7 @@ def information(p, methods, state="all days"):
 
 def response(p, methods, state="all days"):
     """How ET responds to soil water, energy, dry air and wind: measured (with 5-95 % range) and by each method."""
-    t = choose(p, state)
+    t = choose(extend(p, methods), state)
     controls = t[["soil water", "net radiation", "dry air (VPD)", "wind"]]
     rows = []
     for m in [MEASURED, *methods]:
@@ -79,6 +112,6 @@ def response(p, methods, state="all days"):
 
 if __name__ == "__main__":
     p = prepare("IT-Tor")
-    for f in (course(p, ["pm_fao56"]), information(p, ["pm_fao56", "lascam"]), response(p, ["pm_fao56"], "dry soil")):
+    for f in (course(p, ["pm_fao56"]), information(p, ["pm_fao56", "lascam"]), response(p, ["pm_fao56", "thornthwaite", "evap_1"], "dry soil")):
         assert f.data
     print("ok")

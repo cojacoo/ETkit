@@ -161,8 +161,9 @@ isenthalps; relaxing that assumption gives the nonlinear CR. Points relevant to 
   registry can't drift from the code.
   - Radiation (rn, rs or n) and humidity (rh, rhmax/rhmin, ea or tmin) are resolved inside
     pyet's `calc_rad_net` and `calc_ea`, so they appear as `any_of` groups.
-  - `query(needs=...)` is only a pre-filter: a method may still need `lat` for clear-sky
-    radiation.
+  - Since 2026-12-10 the groups also hold what pyet checks only when it runs (pressure or elevation; latitude
+    and elevation when net radiation is not given), so `query(needs=...)` no longer promises methods that then
+    fail. A test runs each PET and AET method on the smallest input set the register names (`Method.simplest`).
 - **Checked against pyet's `methods.xlsx`:** every driver ticked there is an argument of the
   function. The table is now redundant with the registry and was removed (2026-12-10).
 - **Families:** combination, radiation (equilibrium and radiation-based), temperature,

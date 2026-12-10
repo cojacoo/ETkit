@@ -11,6 +11,7 @@ code. Family, ancestry, references and free parameters are curated here. See
 import inspect
 import re
 from dataclasses import dataclass, field
+from itertools import product
 
 import pandas as pd
 
@@ -23,10 +24,16 @@ from .forcing.standard import ATTRS, COLUMNS
 DRIVERS = set(COLUMNS) | set(ATTRS) | {"rn", "g", "nn", "rso", "tdew", "py"}
 
 # Alternatives for driver groups that pyet resolves internally
-# (calc_rad_net needs rn, rs or sunshine n; calc_ea needs rh, rhmax/rhmin,
-# ea or tmin). Used by query(needs=...).
-RADIATION = ("rn", "rs", "n")
-HUMIDITY = ("rh", "rhmax", "ea", "tmin")
+# (calc_rad_net needs rn, or rs / sunshine n with latitude and elevation; calc_ea
+# needs rh, ea or tmin). One driver of every group is needed. Used by query(needs=...).
+HUMIDITY = ("rh", "ea", "tmin")
+PRESSURE = ("pressure", "elevation")
+RADIATION = (("rn", "rs", "n"), ("rn", "lat"), ("rn", "elevation"))
+RAD_NO_SUN = (("rn", "rs"), ("rn", "lat"), ("rn", "elevation"))   # complementary methods: no sunshine
+
+# Series that are easy to get come first: decides between alternatives in Method.simplest.
+EASY = ("lat", "elevation", "wind_height", "canopy_height", "tmean", "precip", "prcp", "tmin", "tmax", "rh", "wind", "pet",
+        "ep", "eto", "rs", "n", "pressure", "ea", "rn")
 
 
 @dataclass(frozen=True)
@@ -70,8 +77,16 @@ class Method:
         return set(self.drivers["required"]) <= available and all(
             available & set(g) for g in self.any_of)
 
+    def simplest(self, have=()):
+        """The smallest set of inputs that runs the method, given the inputs you ``have``."""
+        def cost(use):
+            new = use - set(have)
+            return (len(new - set(EASY[:4])), sum(EASY.index(d) if d in EASY else len(EASY) for d in new))
+        sets = (set(self.drivers["required"]) | set(c) for c in product(*self.any_of))
+        return min(sets, key=lambda use: (*cost(use), sorted(use)))
 
-_C = dict(any_of=(RADIATION, HUMIDITY))  # combination methods
+
+_C = dict(any_of=(*RADIATION, HUMIDITY, PRESSURE))  # combination methods
 _ = [
     # --- combination (Penman line) ---
     Method("penman", combination.penman, "PET", "combination", 1948,
@@ -90,18 +105,18 @@ _ = [
     # --- equilibrium / radiation ---
     Method("priestley_taylor", combination.priestley_taylor, "PET", "radiation", 1972,
            ("priestley_assessment_1972",), ("penman",), params=("alpha",),
-           any_of=(RADIATION,), surface="wet surface (minimal advection)"),
+           any_of=(*RADIATION, ("rn", *HUMIDITY[::2]), PRESSURE), surface="wet surface (minimal advection)"),
     Method("makkink", radiation.makkink, "PET", "radiation", 1957,
            ("makkink_testing_1957",), ("penman",), params=("k",),
-           calibrated="Netherlands (grass)"),
+           calibrated="Netherlands (grass)", any_of=(PRESSURE,)),
     Method("makkink_knmi", radiation.makkink_knmi, "PET", "radiation", 1957,
            ("makkink_testing_1957",), ("makkink",), calibrated="Netherlands (KNMI)"),
     Method("fao_24", radiation.fao_24, "PET", "radiation", 1977,
-           ("jensen_evapotranspiration_1990",), ("makkink",)),
+           ("jensen_evapotranspiration_1990",), ("makkink",), any_of=(PRESSURE,)),
     Method("turc", radiation.turc, "PET", "radiation", 1961,
            ("turc_estimation_1961",), params=("k",), calibrated="France, North Africa"),
     Method("jensen_haise", radiation.jensen_haise, "PET", "radiation", 1963,
-           ("jensen_estimating_1963",), params=("cr",), calibrated="western USA (arid)"),
+           ("jensen_estimating_1963",), params=("cr",), calibrated="western USA (arid)", any_of=(("rs",),)),
     Method("abtew", radiation.abtew, "PET", "radiation", 1996,
            ("abtew_evapotranspiration_1996",), params=("k",), calibrated="South Florida (USA)"),
     Method("mcguinness_bordne", radiation.mcguinness_bordne, "PET", "radiation", 1972,
@@ -122,7 +137,7 @@ _ = [
     Method("hamon", temperature.hamon, "PET", "temperature", 1963,
            ("hamon_estimating_1963",), params=("k",)),
     Method("linacre", temperature.linacre, "PET", "temperature", 1977,
-           ("linacre_simple_1977",), ("penman",)),
+           ("linacre_simple_1977",), ("penman",), any_of=(("tdew", "tmax"), ("tdew", "tmin"))),
     # --- humidity ---
     Method("haude", temperature.haude, "PET", "humidity", 1955,
            ("haude_determination_1955",), params=("k",), calibrated="Germany",
@@ -142,26 +157,26 @@ _ = [
            **_C),
     Method("mcnaughton_black", pet_extra.mcnaughton_black, "PET", "imposed", 1973,
            ("mcnaughton_study_1973",), params=("rs_canopy",), bounds={"rs_canopy": (10.0, 2000.0)},
-           surface="tall well-coupled canopy (forest)"),
+           surface="tall well-coupled canopy (forest)", any_of=(("rh", "ea"), PRESSURE)),
     Method("morton_crwe", aet.morton_crwe, "PET", "complementary", 1983,
            ("morton_operational_1983b", "mcmahon_estimating_2013"), ("morton_crae",),
            surface="shallow lake", timestep="monthly"),
     # --- complementary relationship (actual ET) ---
     Method("morton_crae", aet.morton_crae, "AET", "complementary", 1983,
            ("morton_operational_1983", "mcmahon_estimating_2013"), ("penman", "priestley_taylor"),
-           timestep="monthly", calibrated="Canada, USA, Africa, Australia (Morton 1983a)"),
+           timestep="monthly", calibrated="Canada, USA, Africa, Australia (Morton 1983a)", any_of=(("precip",),)),
     Method("szilagyi_jozsa", aet.szilagyi_jozsa, "AET", "complementary", 2008,
            ("szilagyi_new_2008", "bouchet_evapotranspiration_1963"), ("penman", "priestley_taylor"), params=("alpha",),
-           any_of=(("rn", "rs"),), timestep="monthly (recommended)"),
+           any_of=(*RAD_NO_SUN, HUMIDITY, PRESSURE, ("wind",)), timestep="monthly (recommended)"),
     Method("szilagyi", aet.szilagyi, "AET", "complementary", 2017,
            ("szilagyi_calibration-free_2017", "szilagyi_thermodynamic_2021"),
-           ("szilagyi_jozsa",), params=("alpha",), any_of=(("rn", "rs"),),
+           ("szilagyi_jozsa",), params=("alpha",), any_of=(*RAD_NO_SUN, HUMIDITY, PRESSURE),
            timestep="monthly (recommended)"),
     Method("brutsaert_stricker", aet.brutsaert_stricker, "AET", "complementary", 1979,
            ("brutsaert_advection-aridity_1979",), ("penman", "priestley_taylor"),
-           params=("alpha",), any_of=(("rn", "rs"),), timestep="monthly (recommended)"),
+           params=("alpha",), any_of=(*RAD_NO_SUN, HUMIDITY, PRESSURE), timestep="monthly (recommended)"),
     Method("granger_gray", aet.granger_gray, "AET", "complementary", 1989,
-           ("granger_evaporation_1989",), ("penman",), any_of=(("rn", "rs"),), timestep="daily or monthly"),
+           ("granger_evaporation_1989",), ("penman",), any_of=(*RAD_NO_SUN, HUMIDITY, PRESSURE), timestep="daily or monthly"),
     # --- ecophysiological constraints / optimality (need fAPAR) ---
     Method("pt_jpl", aet.pt_jpl, "AET", "ecophysiological", 2008, ("fisher_global_2008",),
            ("priestley_taylor",), params=("alpha",), bounds={"alpha": (0.3, 2.0)}, surface="vegetation (fAPAR)", calibrated="global FLUXNET (no site calibration)"),
@@ -343,7 +358,9 @@ def genealogy():
 
 UNITS = {**COLUMNS, **ATTRS,
          "nn": "maximum possible sunshine duration [h]", "rso": "clear-sky solar radiation [MJ m-2 d-1]",
-         "tdew": "dew-point temperature [°C]", "py": "percentage of annual daytime hours [-] (Blaney-Criddle)"}
+         "tdew": "dew-point temperature [°C]", "py": "percentage of annual daytime hours [-] (Blaney-Criddle)",
+         "ep": "potential ET [mm d-1]", "eto": "reference ET [mm d-1]", "aet": "actual ET [mm d-1]",
+         "prcp": "precipitation [mm]", "kcb": "basal crop coefficient [-]", "x": "any monthly series, e.g. groundwater level"}
 RETURNS = {
     "PET": "Series [mm d-1]",
     "AET": "Series [mm d-1] (full=True: DataFrame of components, where available)",

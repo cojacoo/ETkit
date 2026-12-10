@@ -1,0 +1,27 @@
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write        # trusted publishing: no password or token is stored
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Make the README's links work on PyPI
+        run: |
+          base=https://github.com/cojacoo/ETkit
+          sed -i -E -e "s#(!\[[^]]*\])\((docs/)#\1($base/raw/main/\2#g" -e "s#\]\((docs/|app/|[A-Z_]+\.(md|cff)|LICENSE)#]($base/blob/main/\1#g" README.md
+      - run: pip install build twine
+      - run: python -m build
+      - run: twine check --strict dist/*
+      - run: pip install dist/*.whl pytest pyarrow scikit-learn && rm -rf etkit && pytest
+      - uses: pypa/gh-action-pypi-publish@release/v1

@@ -1,5 +1,11 @@
 # ETkit: A scikit-motivated collection of evapotranspiration models and drought indicators for hydrometeorology
 
+[![Tests](https://github.com/cojacoo/ETkit/actions/workflows/ci-testing.yml/badge.svg)](https://github.com/cojacoo/ETkit/actions/workflows/ci-testing.yml)
+[![Documentation](https://readthedocs.org/projects/etkit/badge/?version=latest)](https://etkit.readthedocs.io)
+[![Streamlit app](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://et-kit.streamlit.app)
+[![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/cojacoo/ETkit/main?urlpath=lab/tree/docs/examples/00_explore.ipynb)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](https://github.com/cojacoo/ETkit/blob/main/LICENSE)
+
 Evapotranspiration (ET) is a long-standing challenge of ecohydrology and hydrometeorology. It closes both the water and the energy balance, yet it is rarely measured and mostly estimated. Over seven decades this has produced hundreds of methods and several excellent collections, which are actually based on rather few conceptual ideas. Here we have pulled together the most prominent and trusted approaches based on reviews and existing packages.
 
 **Packages we forked or re-implemented**
@@ -72,7 +78,7 @@ station = meteostat.stations.meta("10488")             # Dresden-Klotzsche; mete
 daily = meteostat.daily(station.id, date(2023, 1, 1), date(2024, 12, 31)).fetch()
 df = et.forcing.from_meteostat(daily, station.latitude, station.elevation, station.longitude)
 
-et.catalogue(needs=set(df) | set(df.attrs))            # the 23 methods that run on these data
+et.catalogue(needs=set(df) | set(df.attrs))            # the 22 methods that run on these data
 et.info("pm_fao56")                                    # inputs, units, time step, how to call it
 eto = et.PET("pm_fao56").predict(df)                   # reference ET [mm/d]: 868 mm in 2024
 eta = et.Pipeline(et.PET("pm_fao56"), et.AET("lascam")).predict(df)        # actual ET, with a soil-water bucket: 558 mm
@@ -83,7 +89,7 @@ As documentation and testbed, we provide [documentation pages](https://etkit.rea
 - **App:** [et-kit.streamlit.app](https://et-kit.streamlit.app), or on your computer `streamlit run app/etkit_app.py`. Explore the methods at five stations, or upload your own table and download ET and drought indices.
   See [app/README.md](app/README.md).
 - **Interactive notebook:** [00_explore.ipynb](docs/examples/00_explore.ipynb), one page with menus.
-  [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/cojacoo/ETkit/main?urlpath=lab/tree/docs/examples/00_explore.ipynb)
+  [Binder](https://mybinder.org/v2/gh/cojacoo/ETkit/main?urlpath=lab/tree/docs/examples/00_explore.ipynb)
   starts it in the browser without installation.
 - **Example notebooks:** [fourteen lessons](docs/examples/README.md), from a first PET to the comparison behind the next section.
 

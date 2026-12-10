@@ -80,3 +80,27 @@ def test_sklearn_interop():
                                  random_state=0)
     imp = pd.Series(imp.importances_mean, index=X.columns)
     assert imp.idxmax() == "rs" and imp["wind"] == 0
+
+
+def test_registered_inputs_are_sufficient():
+    """Each PET/AET method runs on the smallest set of inputs the register names for it."""
+    f = forcing().assign(rhmax=90.0, rhmin=50.0, ea=0.8, wind_z=3.0, rn=8.0, n=6.0, pressure=97.0, precip=2.0, pet=2.5, swc=25.0,
+                         fapar=0.6, ppfd=30.0, co2=415.0, lai=3.0, tdew=4.0)
+    f["tsurf"] = f.tmean + 1
+    site = {**f.attrs, "wind_height": 3.0, "canopy_height": 1.0}
+    for m in registry.METHODS.values():
+        if m.kind not in ("PET", "AET"):
+            continue
+        for have in ((), ("rn",), ("rs",), ("n",), ("pressure",), ("ea",), ("tmin",)):
+            use = m.simplest(have)
+            assert m.runs_with(use), m.name
+            x = f[[c for c in f if c in use]]
+            x = x.resample("MS").mean() if m.timestep == "monthly" else x.copy()
+            x.attrs = {k: v for k, v in site.items() if k in use}
+            assert np.isfinite(np.asarray(et.forcing.call(m.func, x), float)).mean() > 0.5, (m.name, use)
+
+
+def test_simplest_uses_what_you_have():
+    pm = registry.get("pm_fao56")
+    assert pm.simplest({"rs", "ea"}) >= {"rs", "ea", "lat", "elevation"}
+    assert not pm.runs_with({"tmean", "wind", "rs", "rh"})          # no elevation, no latitude

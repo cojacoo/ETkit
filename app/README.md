@@ -16,10 +16,10 @@ measured ET, and whether the methods respond like it. The background is [noteboo
 4. With measured ET, it scores the methods; with soil water too, it tells what that adds. From ten years on it shows drought indices.
 5. Optionally, daily ET0 is downscaled to hours. Download the results as CSV.
 
-**Find a method.** Say which data you have; the app lists the methods that run on them and explains each.
+**Find a method.** Start from *what you have* (your data) and get the methods that run on them, or from *what you need* (e.g. actual ET that responds to
+soil water) and get the methods that deliver it, with the data they take and what you still miss.
 
-**Half-hourly (ICOS).** DE-Tha and DE-RuS, with the vegetation and surface-temperature models and the daily-to-half-hourly downscaler. The data are not
-included: download them as described in [Data](../docs/data.md#licences-and-citations).
+**Half-hourly (ICOS).** DE-Tha and DE-RuS, data included, with the vegetation and surface-temperature models and the daily-to-half-hourly downscaler.
 
 Sub-daily input is averaged to days, precipitation summed. For calibration and evaluation use Python (`et.AET(...).fit`,
 `et.inspection`). Data citations are shown in the app and listed in [Data](../docs/data.md#licences-and-citations).

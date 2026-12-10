@@ -6,8 +6,8 @@ Run from the repository root:
 
 1. Explore: methods and data series against measured ET at five stations (data in the repository).
 2. Your data: ET0, ETa and drought indices from any meteorological table (CSV), for download.
-3. Find a method: which methods run on the data you have.
-4. Half-hourly: two ICOS stations (data to be downloaded).
+3. Find a method: which methods run on the data you have, or which data you need for a result.
+4. Half-hourly: two ICOS stations.
 """
 
 import contextlib
@@ -78,15 +78,26 @@ def pet_table(X):
     return pd.DataFrame(out), failed
 
 
-def aet_table(X, pet_name, smax):
+SHOW = ["pm_fao56", "priestley_taylor", "makkink", "turc", "hargreaves", "haude"]
+
+
+def bucket_choice(key):
+    names = list(et.catalogue(family="bucket").alias)
+    return st.multiselect("Bucket models", names, default=["lascam"], key=f"buckets_{key}",
+                          help="Uncalibrated, with the default parameters of MARRMoT (lascam: p2 = 0.6).")
+
+
+def aet_table(X, pet_name, smax, buckets=("lascam",)):
     """Actual ET with the families that run on station data [mm/d]."""
     out = {}
     if "precip" in X and X.precip.notna().any():
-        out[f"bucket lascam (PET = {pet_name}, Smax = {smax} mm)"] = series(
-            et.Pipeline(et.PET(pet_name), et.AET("lascam", smax=float(smax), p1=1.0, p2=0.6)), X)
+        for m in buckets:
+            extra = dict(p1=1.0, p2=0.6) if m == "lascam" else {}
+            out[f"bucket {m} (PET = {pet_name}, Smax = {smax} mm)"] = series(
+                et.Pipeline(et.PET(pet_name), et.AET(m, smax=float(smax), **extra)), X)
     Xm = X.resample("MS").mean()
     Xm.attrs = X.attrs
-    for m in ("szilagyi", "granger_gray"):
+    for m in ("szilagyi", "szilagyi_jozsa", "brutsaert_stricker", "granger_gray"):
         try:
             monthly = series(et.AET(m), Xm)
             out[f"{m} (CR, monthly mean)"] = monthly.reindex(X.index, method="ffill")
@@ -114,7 +125,13 @@ def explore_tab():
     station = c1.selectbox("Station", list(explore.STATIONS), index=1, format_func=explore.STATIONS.get)
     state = c2.radio("Soil", explore.STATES, horizontal=True,
                      help="Dry: soil water below the threshold at which ET starts to fall, estimated from the other years.")
-    methods = st.multiselect("Methods", explore.METHODS, default=["pm_fao56", "priestley_taylor", "lascam"])
+    methods = st.multiselect(f"Methods ({len(explore.METHODS)} run on these data; type to search)", explore.METHODS,
+                             default=["pm_fao56", "priestley_taylor", "lascam"], format_func=explore.label)
+    st.caption("Not here: methods that need leaf area, fAPAR, surface temperature or lake data. See *Find a method*, and "
+               "*Half-hourly* for some of them.")
+    if not methods:
+        st.info("Choose at least one method.")
+        return
     p = prepare(station)
     st.plotly_chart(explore.course(p, methods), use_container_width=True)
     st.subheader("What do methods and data know about measured ET?")
@@ -127,7 +144,7 @@ def explore_tab():
     st.subheader("Does a method respond like real ET?")
     st.markdown("A method can have the right mean and still respond to the wrong thing. Compare dry and wet soil.")
     st.plotly_chart(explore.response(p, methods, state), use_container_width=True)
-    st.caption("Rain-free days of the growing season. The buckets (lascam, evap_5, evap_7) are calibrated on the odd years, the "
+    st.caption("Rain-free days of the growing season. The buckets are calibrated on the odd years, the "
                "information is calculated on the even years. Details: notebook 14. **Data:** " + str(p["citation"]))
 
 
@@ -135,56 +152,22 @@ def explore_tab():
 # Tab 4: half-hourly ICOS data
 # ---------------------------------------------------------------------------
 
-SITES = {
-    "DE-Tha Tharandt (spruce forest)": dict(
-        files=["ICOSETC_DE-Tha_FLUXES_INTERIM_L2.parquet", "ICOSETC_DE-Tha_METEOSENS_INTERIM_L2.parquet"],
-        lat=50.962597, lon=13.565333, elevation=388.0, wind_height=42.0, canopy_height=28.0, biome="ENF",
-        cite="Bernhofer, C., Eichelmann, U., Gruenwald, T., Hehn, M., Mauder, M., Moderow, U., Prasse, H. (2026). "
-             "ETC L2 Fluxes from Tharandt, 2019-12-31–2026-08-31, ICOS RI, https://hdl.handle.net/11676/F22igefE9VGd6NvMWEEUpbUS; "
-             "ETC L2 Meteosens from Tharandt, https://hdl.handle.net/11676/T6BDB6vk1ebUqqW-LmokEqgD "
-             "(ICOS ETC L2 INTERIM release 2026-2, https://doi.org/10.18160/JX1S-VXZQ). ICOS CC BY 4.0 licence."),
-    "DE-RuS Selhausen (crop)": dict(
-        files=["ICOSETC_DE-RuS_FLUXNET_FLUXMET_HH_2019-2026_v1.3_r1.parquet"],
-        lat=50.865906, lon=6.4471445, elevation=106.0, wind_height=None, canopy_height=None, biome="CRO",
-        cite="Schmidt, M., Bagheri, S., Becker, N., Dolfus, D., Esser, O., Graf, A., Haustein, A., Kettler, M., "
-             "Kummer, S., Mattes, J. (2026). ETC L2 Fluxnet (half-hourly) from Selhausen Juelich, 2018-12-31–2026-08-31, "
-             "ICOS RI, https://hdl.handle.net/11676/Lq3pJflCf5HZs-gm-b-W03q9. ICOS CC BY 4.0 licence."),
-}
+SITES = {"DE-Tha Tharandt (spruce forest)": ("DE-Tha", "ENF"), "DE-RuS Selhausen (crop)": ("DE-RuS", "CRO")}
 
 
-@st.cache_data(show_spinner="Reading ICOS files …")
-def load_site(name):
-    s = SITES[name]
-    paths = [DATA / f for f in s["files"]]
-    if name.startswith("DE-Tha"):
-        hh = et.forcing.icos.etc_l2_hh(*paths, s["lat"], s["lon"], s["elevation"], wind_height=s["wind_height"])
-        day = et.forcing.icos.etc_l2(*paths, s["lat"], s["lon"], s["elevation"], wind_height=s["wind_height"])
-        day["et_ref"] = day.et_obs_ebc
-        day["fapar"] = day.fapar.rolling(15, center=True, min_periods=5).median()
-    else:
-        hh = et.forcing.icos.fluxnet_hh(paths[0], s["lat"], s["lon"], s["elevation"])
-        day = to_daily(hh, 44)
-        day["et_ref"] = day.et_obs_ebc
-    for df in (hh, day):
-        df["swc"] = df.filter(like="swc_level").iloc[:, :4].mean(axis=1)
-    day = day.dropna(how="all")
-    day.attrs = et.forcing.standard.site_attrs(s["lat"], s["lon"], s["elevation"])
-    return hh, day
+@st.cache_data
+def load_site(site):
+    hh, day = (pd.read_parquet(DATA / "halfhourly" / f"{site}_{kind}.parquet").astype("float64") for kind in ("hh", "day"))
+    return hh, day.rename(columns={"et_obs_ebc": "et_ref"})
 
 
 def icos_tab():
     st.markdown("Measured eddy-covariance ET at two ICOS stations against ET0 methods and ETa models of ETkit. "
                 "ET0 is the demand of a reference grass; the towers measure what a forest and a crop actually evaporate.")
     name = st.selectbox("Station", list(SITES))
-    s = SITES[name]
-    st.caption("**Data citation (required):** " + s["cite"])
-    missing = [f for f in s["files"] if not (DATA / f).exists()]
-    if missing:
-        st.warning("Download from the ICOS Carbon Portal (https://data.icos-cp.eu) after accepting the licence, "
-                   "put the zips into `docs/examples/data/` and run `python analysis/icos_zip_to_parquet.py`. "
-                   f"Missing: {', '.join(missing)}")
-        return
-    hh, day = load_site(name)
+    site, biome = SITES[name]
+    hh, day = load_site(site)
+    st.caption("**Data citation (required):** " + day.attrs["citation"])
     c1, c2, c3 = st.columns(3)
     start, end = c1.date_input("Period", (day.index[0].date(), day.index[-1].date()),
                                min_value=day.index[0].date(), max_value=day.index[-1].date())
@@ -194,19 +177,20 @@ def icos_tab():
     X.attrs = day.attrs
 
     pet, _ = pet_table(X)
-    aet = aet_table(X, pet_name, st.slider("Bucket capacity Smax [mm]", 50, 400, 150, 10))
+    aet = aet_table(X, pet_name, st.slider("Bucket capacity Smax [mm]", 50, 400, 150, 10), bucket_choice("icos"))
     if "fapar" in X and X.fapar.notna().sum() > 30:          # vegetation models need fAPAR (DE-Tha)
         aet["PT-JPL"] = et.aet.pt_jpl(X.tmean, X.rh, X.rn, X.fapar, g=X.g, tmax=X.tmax, pressure=X.pressure)
-        aet["PM-JPL (MOD16)"] = et.aet.pm_jpl(X.tmean, X.tmin, X.rh, X.rn, X.fapar, g=X.g, biome=s["biome"],
+        aet["PM-JPL (MOD16)"] = et.aet.pm_jpl(X.tmean, X.tmin, X.rh, X.rn, X.fapar, g=X.g, biome=biome,
                                               pressure=X.pressure)
     sub = hh.loc[str(start):str(end)]
     stic = et.aet.stic(sub.tsurf, sub.tmean, sub.rh, sub.rn, g=sub.g, pressure=sub.pressure)
     aet["STIC (half-hourly → daily)"] = stic.resample("D").mean().where(stic.notna().resample("D").sum() >= 44)
 
+    shown = st.multiselect("ET0 methods shown", list(pet.columns), default=[m for m in SHOW if m in pet], key="shown_icos")
     rule = {"daily": None, "weekly": "W", "monthly": "MS"}[scale]
     agg = (lambda d: d) if rule is None else (lambda d: d.resample(rule).mean())
     obs = agg(X.et_ref).rename("tower ET (measured, energy balance closed)")
-    st.plotly_chart(line(pd.concat([agg(pet).iloc[:, :8], obs], axis=1), f"ET0 methods vs measured ET ({scale})"),
+    st.plotly_chart(line(pd.concat([agg(pet)[shown], obs], axis=1), f"ET0 methods vs measured ET ({scale})"),
                     use_container_width=True)
     st.plotly_chart(line(pd.concat([agg(aet), obs], axis=1), f"ETa models vs measured ET ({scale})"),
                     use_container_width=True)
@@ -228,7 +212,7 @@ def icos_tab():
         pick = st.select_slider("Day", options=[d.date() for d in days], value=days[len(days) // 2].date())
         d = pd.Timestamp(pick)
         daily = sub.et_obs.loc[str(pick)].mean()
-        down = et.downscale.to_subdaily(pd.Series([daily], index=[d]), s["lat"], s["lon"], "30min", shape,
+        down = et.downscale.to_subdaily(pd.Series([daily], index=[d]), day.attrs["lat_deg"], day.attrs["lon"], "30min", shape,
                                         utc_offset=1, night_fraction=night)
         st.plotly_chart(line(pd.DataFrame({"measured (tower LE)": sub.et_obs.loc[str(pick)], "downscaled daily mean": down}),
                              f"Diurnal course on {pick} (rate in mm/d)"), use_container_width=True)
@@ -261,7 +245,7 @@ TEMPLATE = pd.DataFrame({"date": pd.date_range("2024-06-01", periods=3).strftime
 def own_tab():
     st.markdown("Upload a table of meteorological data (CSV, one row per time step: daily, hourly or half-hourly). "
                 "Map the columns, state units and site, and ETkit returns ET0 with every method your data allow, "
-                "plus actual ET from a soil-water bucket and a complementary-relationship model.")
+                "plus actual ET from soil-water buckets and complementary-relationship models.")
     st.download_button("Example CSV", TEMPLATE.to_csv(index=False), "etkit_example.csv")
     up = st.file_uploader("CSV file", type=["csv", "txt"])
     if up is None:
@@ -314,7 +298,8 @@ def own_tab():
         st.error("No ET0 method runs on these columns. `et.catalogue()` lists what each method needs.")
         return
     st.subheader(f"ET0: {pet.shape[1]} methods")
-    st.plotly_chart(line(pet.resample("MS").mean() if len(pet) > 400 else pet, "ET0 by method"),
+    shown = st.multiselect("Methods shown", list(pet.columns), default=list(pet.columns), key="shown_own")
+    st.plotly_chart(line((pet.resample("MS").mean() if len(pet) > 400 else pet)[shown], "ET0 by method"),
                     use_container_width=True)
     st.dataframe(pd.DataFrame({"mean [mm/d]": pet.mean(), "sum [mm]": pet.sum(min_count=1),
                                "family": et.catalogue().family.reindex(pet.columns)}).round(2),
@@ -328,13 +313,13 @@ def own_tab():
     pet_name = c1.selectbox("ET0 driving the bucket", list(pet.columns),
                             index=list(pet.columns).index("pm_fao56") if "pm_fao56" in pet else 0)
     smax = c2.slider("Bucket capacity Smax [mm] (plant-available water of the root zone)", 25, 400, 150, 5)
-    aet = aet_table(X, pet_name, smax)
+    aet = aet_table(X, pet_name, smax, bucket_choice("own"))
     if aet.empty:
         st.warning("ETa needs precipitation (bucket) or radiation and humidity (CR methods).")
     else:
         st.plotly_chart(line(pd.concat([aet, pet[pet_name].rename(f"ET0 {pet_name}")], axis=1), "ETa and ET0"),
                         use_container_width=True)
-        st.caption("Bucket: MARRMoT evap_19 (LASCAM) with p1 = 1, p2 = 0.6; uncalibrated. CR: monthly means, "
+        st.caption("Buckets: MARRMoT, uncalibrated. CR: monthly means, "
                    "valid for areas, not for single fields. Choose and calibrate in Python (`et.AET(...).fit`).")
     if "et_obs" in X and X.et_obs.notna().sum() >= 100:
         st.subheader("Against your measured ET")
@@ -378,16 +363,74 @@ def own_tab():
 
 # ---------------------------------------------------------------------------
 
+NEED = {   # what you need: (kinds of method, families; none = all)
+    "Reference ET (demand of the atmosphere)": ({"PET"}, None),
+    "Actual ET": ({"AET", "partition"}, None),
+    "Soil evaporation and transpiration": ({"partition", "E"}, {"crop coefficient", "combination", "soil evaporation"}),
+    "Interception": ({"Ei"}, None),
+    "Snow sublimation": ({"E"}, {"snow sublimation"}),
+    "A drought or aridity index": ({"index"}, None),
+}
+STEP = {"any": "", "half-hourly or hourly": "hour", "daily": "dai", "monthly": "month", "long-term mean": "long-term"}
+CONTROL = {"soil water": "water", "radiation": "energy", "dry air": "demand", "wind": "transport"}
+
+
+def label(d):
+    return f"{d}: {et.registry.UNITS[d]}" if d in et.registry.UNITS else d
+
+
+def extend(have):
+    """Add what follows from the data: precipitation by its other name, reference ET if a method can run."""
+    have = set(have) | ({"prcp"} if "precip" in have else set())
+    return have | {"pet", "ep", "eto"} if len(et.registry.query(kind="PET", needs=have)) else have
+
+
+def needed(kinds, families, step, controls, have):
+    """Methods that deliver what is needed, with the simplest set of inputs and what of it is still missing."""
+    answer = et.registry.controls()
+    rows = {}
+    for name, m in et.registry.METHODS.items():
+        if m.kind not in kinds or (families and m.family not in families) or STEP[step] not in m.timestep:
+            continue
+        if any(not answer.at[name, CONTROL[c]] for c in controls):
+            continue
+        use = m.simplest(have)
+        missing = use - have
+        rows[m.alias or name] = {"still missing": ", ".join(sorted(missing)).replace("prcp", "precip") or "nothing", "data needed": ", ".join(sorted(use)).replace("prcp", "precip"),
+                                 **{f"sees {c}": answer.at[name, CONTROL[c]] for c in controls},
+                                 "family": m.family, "time step": m.timestep, "caveat": m.known_bias or "", "n": len(missing)}
+    return pd.DataFrame(rows).T.sort_values("n", kind="stable").drop(columns="n") if rows else pd.DataFrame()
+
+
 def find_tab():
-    have = st.multiselect("What data do you have?", sorted(et.registry.DRIVERS), default=["tmean", "tmax", "tmin", "rh", "lat"],
-                          format_func=lambda d: f"{d}: {et.registry.UNITS[d]}" if d in et.registry.UNITS else d)
-    found = et.catalogue(needs=set(have))
+    need = st.radio("Start from", ["what I have", "what I need"], horizontal=True) == "what I need"
+    inputs = {d for m in et.registry.METHODS.values() for g in (m.drivers["required"], *m.any_of) for d in g} - {"prcp", "ep", "eto"}
+    if need:
+        left, right = st.columns(2)
+        what = left.selectbox("What do you need?", list(NEED))
+        step = right.selectbox("Time step", list(STEP))
+        controls = [] if "index" in NEED[what][0] else st.multiselect("It must respond to", list(CONTROL))
+    have = st.multiselect("What data do you already have? (may stay empty)" if need else "What data do you have?", sorted(inputs),
+                          default=[] if need else ["tmean", "tmax", "tmin", "rh", "lat"], format_func=label, key=f"have_{need}")
+    have = extend(have)
+    if need:
+        found = needed(*NEED[what], step, controls, have)
+        st.caption("Simplest first. `pet`, `ep`, `eto` are reference ET: any method for it will do, from `tmean` and `lat` upwards. "
+                   "Daily ET can be summed to months, or spread over the day with `et.downscale`.")
+    else:
+        found = et.catalogue(needs=have)
+    if not len(found):
+        st.info("No method fits. Try another time step or fewer conditions.")
+        return
     st.dataframe(found, use_container_width=True)
-    if len(found):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            et.info(st.selectbox("Explain", list(found.index)))
-        st.code(out.getvalue(), language=None)
+    if need:
+        todo = sorted({d for cell in found["data needed"] for d in cell.split(", ")})
+        with st.expander("What do the abbreviations mean?"):
+            st.markdown("\n".join(f"- `{d}`: {et.registry.UNITS.get(d, '')}" for d in todo))
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        et.info(st.selectbox("Explain", list(found.index), key=f"explain_{need}"))
+    st.code(out.getvalue(), language=None)
 
 
 st.title("ETkit: evapotranspiration toolkit")
