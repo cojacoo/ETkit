@@ -32,6 +32,7 @@ classifiers = [
 [project.urls]
 Repository = "https://github.com/cojacoo/ETkit"
 Issues = "https://github.com/cojacoo/ETkit/issues"
+Documentation = "https://etkit.readthedocs.io"
 "pyet (upstream)" = "https://github.com/pyet-org/pyet"
 
 [project.optional-dependencies]

@@ -78,9 +78,9 @@ eto = et.PET("pm_fao56").predict(df)                   # reference ET [mm/d]: 86
 eta = et.Pipeline(et.PET("pm_fao56"), et.AET("lascam")).predict(df)        # actual ET, with a soil-water bucket: 558 mm
 ```
 
-As documentation and testbed, we provide documentation pages (below), example notebooks and a streamlit app:
+As documentation and testbed, we provide [documentation pages](https://etkit.readthedocs.io), example notebooks and a streamlit app:
 
-- **App:** `streamlit run app/etkit_app.py`. Explore the methods at five stations, or upload your own table and download ET and drought indices.
+- **App:** [et-kit.streamlit.app](https://et-kit.streamlit.app), or on your computer `streamlit run app/etkit_app.py`. Explore the methods at five stations, or upload your own table and download ET and drought indices.
   See [app/README.md](app/README.md).
 - **Interactive notebook:** [00_explore.ipynb](docs/examples/00_explore.ipynb), one page with menus.
   [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/cojacoo/ETkit/main?urlpath=lab/tree/docs/examples/00_explore.ipynb)

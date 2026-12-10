@@ -1,0 +1,7 @@
+numpy
+pandas
+plotly
+pyarrow
+scipy
+streamlit==1.68.0
+xarray
