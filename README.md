@@ -157,19 +157,17 @@ Every method is a hypothesis about what limits evaporation. Set against measurem
 
 ## AI statement
 
-ETkit was written in collaboration with an AI assistant (Claude, Anthropic), which drafted code, tests and documentation under the direction of
-Conrad Jackisch. The code has been reviewed and tested ([checks](docs/checks.md)), but it may still contain errors. Please verify results before you rely on them, and
-[report](https://github.com/cojacoo/ETkit/issues) what you find.
+ETkit was written in collaboration with an AI assistant (Claude Opus 5.5, Anthropic), which drafted code, tests and documentation under the direction of Conrad. The code has been reviewed and tested ([checks](docs/checks.md)), but it may still contain errors. Please verify results before you rely on them, and [report](https://github.com/cojacoo/ETkit/issues) what you find.
 
 ## Citing and acknowledging
 
 ETkit has no release yet. Please cite the repository ([CITATION.cff](CITATION.cff)), **the papers of the methods you use**
-(`et.info(name)`, [bibliography](docs/etkit_references.bib)) and **the data** ([how](docs/data.md#licences-and-citations)). For the methods inherited from pyet, cite:
+(`et.info(name)`, [bibliography](docs/etkit_references.bib)) and **the data** ([how](docs/data.md#licences-and-citations)). 
 
+For the methods inherited from pyet, cite:
 > Vremec, M., Collenteur, R. A., and Birk, S.: PyEt v1.3.1: a Python package for the estimation of potential evapotranspiration,
 > Geosci. Model Dev., 17, 7083–7103, https://doi.org/10.5194/gmd-17-7083-2024, 2024.
 
-We thank the authors of the packages and reviews listed above, whose work ETkit consolidates, and the
-station teams of **ICOS** and **FLUXNET** and the **Deutscher Wetterdienst** for the measurements. Details and licences: [THIRD_PARTY.md](THIRD_PARTY.md).
+We thank the authors of the packages and reviews listed above, whose work ETkit consolidates, and the station teams of **ICOS** and **FLUXNET** and the **Deutscher Wetterdienst** for the measurements. Details and licences: [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ETkit is free under the [MIT licence](LICENSE).
