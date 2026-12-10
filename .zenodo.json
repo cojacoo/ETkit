@@ -1,6 +1,6 @@
 {
   "title": "ETkit: evapotranspiration methods and drought indices with a scikit-style API",
-  "description": "ETkit collects methods for potential, actual and partitioned evapotranspiration and the drought indices built on them, with a method registry, calibration and tools to assess driver importance. It is a fork of pyet (Vremec, Collenteur and Birk, 2024, https://doi.org/10.5194/gmd-17-7083-2024).",
+  "description": "ETkit collects methods for potential, actual and partitioned evapotranspiration and the drought indices built on them, with a method registry, calibration and tools to assess driver importance. It consolidates many packages and starts from pyet (Vremec, Collenteur and Birk, 2024, https://doi.org/10.5194/gmd-17-7083-2024).",
   "license": "MIT",
   "upload_type": "software",
   "access_right": "open",

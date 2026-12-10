@@ -1,6 +1,7 @@
 # ETkit: A scikit-motivated collection of evapotranspiration models and drought indicators for hydrometeorology
 
 [![Tests](https://github.com/cojacoo/ETkit/actions/workflows/ci-testing.yml/badge.svg)](https://github.com/cojacoo/ETkit/actions/workflows/ci-testing.yml)
+[![PyPI](https://img.shields.io/pypi/v/ETkit)](https://pypi.org/project/ETkit/)
 [![Documentation](https://readthedocs.org/projects/etkit/badge/?version=latest)](https://etkit.readthedocs.io)
 [![Streamlit app](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://et-kit.streamlit.app)
 [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/cojacoo/ETkit/main?urlpath=lab/tree/docs/examples/00_explore.ipynb)
@@ -46,7 +47,7 @@ The [full list](THIRD_PARTY.md) has all software, licences and roles, the [bibli
 
 Besides practical concerns, this collection is motivated by an overarching question: *what does each method assume about how a landscape evaporates, and is that what we measure?* Some answers are [below](#what-we-found).
 
-Status: early development (`0.1.0.dev0`), by Conrad Jackisch (TU Bergakademie Freiberg).
+Status: early development (version 0.1.0), by Conrad Jackisch (TU Bergakademie Freiberg).
 
 ## How it is organised
 
@@ -64,8 +65,9 @@ All 78 methods are registered consistently with their inputs, units, time step, 
 ## How to use it
 
 ```
+pip install "ETkit[meteostat]"     # the package, with weather data for the example below
+
 git clone https://github.com/cojacoo/ETkit.git && cd ETkit
-pip install -e .              # the package
 pip install -e .[examples]    # with everything for the notebooks and the app
 ```
 
@@ -167,7 +169,7 @@ ETkit was written in collaboration with an AI assistant (Claude Opus 5.5, Anthro
 
 ## Citing and acknowledging
 
-ETkit has no release yet. Please cite the repository ([CITATION.cff](CITATION.cff)), **the papers of the methods you use**
+Please cite ETkit ([CITATION.cff](CITATION.cff)), **the papers of the methods you use**
 (`et.info(name)`, [bibliography](docs/etkit_references.bib)) and **the data** ([how](docs/data.md#licences-and-citations)). 
 
 For the methods inherited from pyet, cite:
