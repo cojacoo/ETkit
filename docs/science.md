@@ -1554,3 +1554,37 @@ image and is tested cell by cell. What is new against v2:
 - **The weakness on dry surfaces is the method's.** Where towers measure λE below 10 % of the available energy, STIC-JPL's own table has 42 % (ETkit 54 %).
 - The meta-analysis is unchanged: responses to soil water move by at most 1 point.
 - pyTSEB 2.5.4 (PyPI) was not run.
+
+## Time of day: does ET follow the sun? (2026-12-10)
+
+`inspection.phase_lag` [renner_using_2019], script `docs/examples/src/et_phase_lag.py`. Shift of each flux against solar radiation [min], negative =
+earlier; regression on radiation and its rate of change within the day. Days of `et_controls.py`, only measured LE, every method on the same
+half-hours (> 50 W m-2). 5–95 % from resampling months. "dry − wet" gives the wet days the dry days' mix of calendar months.
+
+| | FR-FBn | DE-Tha | IT-Tor | DE-RuS |
+|:--|--:|--:|--:|--:|
+| days dry / wet | 1327 / 82 | 268 / 149 | 514 / 500 | 238 / 664 |
+| **ET observed, dry soil** | −50 [−61, −42] | −20 [−31, −13] | +8 [+7, +9] | +15 [+10, +18] |
+| **ET observed, wet soil** | −11 [−18, −5] | −26 [−35, −18] | +8 [+8, +9] | +21 [+19, +22] |
+| **dry − wet** | **−37 [−51, −23]** | +11 [−3, +27] | −1 [−2, 0] | **−6 [−10, −2]** |
+| GPP, dry − wet | −7 [−17, −2] | +12 [−8, +32] | −4 [−7, −2] | −10 [−20, −4] |
+| H, dry − wet | +5 [−2, +12] | +19 [+8, +30] | +3 [+1, +4] | +12 [+4, +18] |
+| VPD, dry | +72 | +133 | +92 | +153 |
+| Priestley-Taylor, dry | −1 | +1 | −2 | −4 |
+| STIC, dry | −4 | 0 | 0 | 0 |
+| TSEB-PT, dry (148 days) | | −1 | | |
+| PM-JPL, dry (148 days) | | −15 | | |
+| FAO-56, dry | +6 | +9 | 0 | +9 |
+| Penman, tower ra, dry | +25 | +21 | +11 | +20 |
+| Penman-Monteith, r_s constant over the day, dry | +22 | +39 | +6 | +21 |
+
+- **Dry soil moves ET to the morning at two of four sites,** strongly at Font-Blanche. GPP goes earlier too and H later, as expected from stomata that
+  close in the afternoon. No effect at Torgnon, whose dry days are only mildly dry; not resolved at Tharandt.
+- **No method reproduces it.** Radiation methods (Priestley-Taylor, STIC, TSEB-PT) peak with the sun; methods with a VPD term peak after it, and later the
+  larger that term. PM-JPL, where dry air closes the stomata, is the only one that goes the right way (−11 [−15, −6] dry − wet at Tharandt) but
+  the observation there does not. A constant r_s misses Font-Blanche by 72 min.
+- On **wet soil** real ET lags the sun by 8–21 min at the grassland and crop sites, between the energy-driven and the Penman-type methods.
+- **Caution:** at Tharandt ET, H and GPP are all 17–50 min early in both states, which points to the tower (heat storage in the 28 m forest, footprint),
+  not to soil water. The r_s of "constant r_s" comes from the measured LE of the same day. Font-Blanche has 82 wet days. The gate
+  days differ from the matched months (FR-FBn 6, 8, 9).
+- DATTUTDUT (Timmermans et al. 2015) was looked at and not added: it scales each pixel between the coldest and hottest of a thermal image.

@@ -1,4 +1,4 @@
-# ETkit: evapotranspiration, evaporation, transpiration and actual ET
+# ETkit: A scikit-motivated collection of evapotranspiration models and drought indicators for hydro
 
 Evapotranspiration (ET) is a long-standing problem of hydrometeorology: it closes both the water and
 the energy balance, yet it is rarely measured and mostly estimated. Over seven decades this has produced

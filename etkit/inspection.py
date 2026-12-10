@@ -447,3 +447,47 @@ def control_response(et, controls, n_boot=200, random_state=0):
     boot = [fit(pd.concat([blocks[i] for i in rng.integers(len(blocks), size=len(blocks))])) for _ in range(n_boot)]
     lo, hi = np.quantile(boot, [0.05, 0.95], axis=0)
     return pd.DataFrame(dict(response=fit(dev), lo=lo, hi=hi, sd=sd), index=controls.columns)
+
+
+def phase_lag(y, rs, n_boot=200, weights=None, random_state=0):
+    """Time shift of ``y`` against solar radiation ``rs`` over the day [min]; negative = earlier, positive = later.
+
+    Sub-daily data, e.g. half-hourly ET, observed or from a method, and incoming shortwave radiation. Regression
+    y = a + b rs + c drs/dt, with one intercept a per day (:cite:t:`renner_using_2019`); the shift is that of a 24 h harmonic,
+    atan2(-c w, b) / w. A method can match the daily sum of ET and still follow the wrong driver: dry air (VPD) lags
+    the sun by one to two hours, stomata closing in the afternoon make ET peak early. Only days with
+    at least 5 values before and 5 after the radiation-weighted noon count, so that gaps do not shift the result. Mask
+    ``y`` (NaN) to pick situations, and compare methods with observations on the same half-hours.
+
+    weights : optional weight per day (Series indexed by date). Returns a Series: lag, lo, hi (5-95 %, resampling whole months of
+    the record), days. The resampled lags are in ``.attrs["boot"]``.
+    """
+    step = pd.Series(rs.index, index=rs.index).diff().median() / pd.Timedelta("1h")
+    rs = rs.asfreq(pd.Timedelta(hours=step))
+    d = pd.DataFrame({"y": y, "r": rs, "dr": (rs.shift(-1) - rs.shift(1)) / (2 * step)})
+    day, hour = d.index.normalize(), d.index.hour + d.index.minute / 60
+    noon = (rs * hour).groupby(day).transform("sum") / rs.groupby(day).transform("sum")
+    d["pm"], d["day"] = hour > noon, day
+    d = d.dropna()
+    n = d.groupby("day").pm.agg(["sum", "count"])
+    d = d[d.day.isin(n.index[(n["sum"] >= 5) & (n["count"] - n["sum"] >= 5)])]
+    if d.empty:
+        return pd.Series(dict(lag=np.nan, lo=np.nan, hi=np.nan, days=0))
+    v = d[["y", "r", "dr"]] - d.groupby("day")[["y", "r", "dr"]].transform("mean")
+    m = pd.DataFrame({"rr": v.r ** 2, "rd": v.r * v.dr, "dd": v.dr ** 2, "ry": v.r * v.y, "dy": v.dr * v.y}).groupby(d.day).sum()
+    if weights is not None:
+        m = m.mul(weights.reindex(m.index).fillna(0), axis=0)
+    blocks = m.groupby(m.index.to_period("M")).sum().to_numpy()
+
+    def lag(x):                                              # from the normal equations; both slopes share the determinant
+        rr, rd, dd, ry, dy = x
+        b, c = dd * ry - rd * dy, rr * dy - rd * ry
+        w = 2 * np.pi / 24
+        return np.arctan2(-c * w, b) / w * 60
+
+    rng = np.random.default_rng(random_state)
+    boot = np.array([lag(blocks[rng.integers(len(blocks), size=len(blocks))].sum(axis=0)) for _ in range(n_boot)])
+    lo, hi = np.quantile(boot, [0.05, 0.95])
+    out = pd.Series(dict(lag=lag(blocks.sum(axis=0)), lo=lo, hi=hi, days=len(m)))
+    out.attrs["boot"] = boot
+    return out

@@ -23,13 +23,13 @@ def daily(s):
     return s.resample("D").mean().where(s.notna().resample("D").sum() >= 44)
 
 
-def thermal(site, X):
+def thermal(site, X, daily=daily):
     file, elevation, _ = HH[site]
     h = et.forcing.icos.fluxnet_hh(DATA / f"{file}.parquet", 50.0, 10.0, elevation)
     return {"STIC": daily(et.aet.stic(h.tsurf, h.tmean, h.rh, h.rn, pressure=h.pressure))}
 
 
-def tharandt(X):
+def tharandt(X, daily=daily):
     """fAPAR methods and TSEB-PT as in notebook 13. RH, missing in 2022 there, from the FLUXNET product."""
     files = [DATA / f"ICOSETC_DE-Tha_{k}_INTERIM_L2.parquet" for k in ("FLUXES", "METEOSENS")]
     site = (50.962597, 13.565333, 388.0)
