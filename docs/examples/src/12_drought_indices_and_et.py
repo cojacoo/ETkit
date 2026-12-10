@@ -322,18 +322,19 @@ pd.DataFrame({"r with observed ESI": esi.corr()["observed (tower ET / PET)"],
 # ## 9 Combined indicators: precipitation, soil water and vegetation together
 #
 # Drought moves through a chain: rain fails, the soil dries, the vegetation suffers. The **Combined
-# Drought Indicator** of the European Drought Observatory (CDI-v2, Cammalleri et al. 2021) follows it
-# every dekad (10 days):
+# Drought Indicator** of the European Drought Observatory (CDI v4.1, EDO 2026; after
+# Cammalleri et al. 2021) follows it every dekad (10 days):
 #
 # | stage | condition |
 # |:--|:--|
-# | 1 watch | rain dry: SPI-3 < −1 or SPI-1 < −2 |
-# | 2 warning | rain dry and soil water dry: z < −1 |
-# | 3 alert | rain dry and vegetation stressed: fAPAR z < −1 |
+# | 1 watch | rain dry: SPI-3 ≤ −1 or SPI-1 ≤ −2 |
+# | 2 warning | soil water dry: z ≤ −1, and rain not clearly above normal |
+# | 3 alert | vegetation stressed: fAPAR z ≤ −1, and rain or soil dry |
 # | 4 full recovery | all normal again |
-# | 5, 6 temporary recovery | soil water (5) or fAPAR (6) back above −1, but still below 0 |
+# | 5, 6 temporary recovery | soil water (5) or fAPAR (6) back between −0.5 and 0, for one dekad |
 #
-# Only dry rain can *start* an event. Once started, dry soil or stressed vegetation keeps it going.
+# Dry rain or dry soil *starts* an event. Once started, dry soil or stressed vegetation keeps it going. Vegetation
+# is ignored when the month was very wet (SPI-1 > 1).
 #
 # ### 9.1 At the tower, from measurements
 #
@@ -364,11 +365,10 @@ cdi_tha.loc[DROUGHT[0]:DROUGHT[1]].round(2)
 
 # %% [markdown]
 # **What to look for**
-# - The dry summer 2022: watch in May, alert from June, recovery from late September. It skips the
+# - The dry summer 2022: watch in May, alert from June, recovery in September (heavy rain). It skips the
 #   warning stage because fAPAR fell below −1 one dekad before the soil water did.
-# - Alerts in *winter*, with wet soil, are not drought. fAPAR of an evergreen forest hardly varies,
-#   so its z-score magnifies sensor noise and drift (one PAR sensor below the canopy): the
-#   nearly unbroken alert into summer 2023 should not be trusted. The CDI was made for
+# - Alerts in *winter* are doubtful. fAPAR of an evergreen forest hardly varies,
+#   so its z-score magnifies sensor noise and drift (one PAR sensor below the canopy). The CDI was made for
 #   satellite fAPAR over farmland; read it here from April to October.
 # - The baseline is only 5-6 years (EDO: 18-24). A z-score from 5 years cannot go below −1.8, and
 #   every series has its "driest of five" whether or not it was a drought.
@@ -377,7 +377,7 @@ cdi_tha.loc[DROUGHT[0]:DROUGHT[1]].round(2)
 #
 # Without long fAPAR we use watch and warning only, with the soil water of the calibrated `lascam` bucket.
 # Central European droughts to look for: 2003, 2015, 2018-2020, 2022. Is one missing? A drought by
-# heat and evaporation is invisible to a trigger that only knows rain. Compare with SPEI.
+# heat and evaporation shows up late, when the soil is already dry, or not at all. Compare with SPEI.
 
 # %%
 bucket_run = et.registry.get("lascam").func(X.precip, pet_daily["pm_fao56"], full=True, **bucket.aet.params_)

@@ -225,7 +225,7 @@ _ = [
     Method("esi", indices.esi, "index", "drought", 2011, ("anderson_evaluation_2011",),
            timestep="monthly"),
     Method("cdi", indices.compute_cdi, "index", "combined drought", 2021,
-           ("cammalleri_revision_2021", "sepulcre-canto_development_2012"), ("spi",), timestep="dekadal",
+           ("edo_cdi_2026", "cammalleri_revision_2021", "sepulcre-canto_development_2012"), ("spi",), timestep="dekadal",
            known_bias="soil-water and fAPAR anomalies need a baseline of 10+ years"),
     Method("percentile_cdi", indices.percentile_cdi, "index", "combined drought", 2023,
            ("guillory_drought_2023",), ("spi",), timestep="monthly",

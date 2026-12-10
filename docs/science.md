@@ -1106,7 +1106,7 @@ written anew from the papers; no code was copied.
 | RDrI-Agri, seasonal forecast | EDO/GDO | not added: need exposure data or forecasts |
 | fire, flood, energy indices | climate_indices | not added: out of scope |
 
-### CDI-v2: choices
+### CDI-v2: choices (ETkit's default is v4.1 since 2026-12-10, see the end of this file)
 
 - The stage table is Fig. 4 of the paper (an image), read by eye and tested cell by cell for every
   previous stage.
@@ -1444,8 +1444,7 @@ Script `docs/examples/src/et_controls_thermal.py`. Response to soil water on dry
 - **None sees dry soil well,** though surface temperature and humidity are meant to. STIC picks up about a third at DE-RuS. Means on dry days
   are far too high: STIC 5.3 against 1.1 mm/d at FR-FBn, 4.8 against 2.4 at DE-Tha; TSEB-PT 5.3 there.
 - PM-JPL replaces soil water by dry air and overshoots: demand −17 at DE-Tha where real ET has +6.
-- **Caution:** STIC and TSEB-PT are our own implementations and not checked against reference code. Daily means include nights. A method
-  that ignores its main input this much calls for a check of the implementation before the method is blamed.
+- Both implementations have since been checked against reference code, see the end of this file: the result stands. Daily means include nights.
 
 ## Soil-evaporation physics: Or et al. (2013), Lehmann & Or (2024) (2026-12-10)
 
@@ -1529,3 +1528,29 @@ and Carsel & Parrish (1988), both quoted from memory, to be verified. Critical w
 - So 6 vol-% is a threshold of *these readings*, not of the soil. The gate (a decline, its timing, its skill) does not need the absolute scale.
 - The texture prediction is **neither confirmed nor refuted**. Placed between the record's own dry and wet ends (about 4 and 17), the gate sits
   at 15–20 % of the range, i.e. FAO-56 p of about 0.8: late stress, as for deep roots rather than a drying soil surface.
+
+## CDI v4.1 (2026-12-10)
+
+`compute_cdi` and `cdi` follow the operational EDO version [edo_cdi_2026]; `version=2` keeps the paper's. Table 2a was read from the factsheet's
+image and is tested cell by cell. What is new against v2:
+
+- The table: recovery in half-unit steps (z ≤ −0.5: the stage stays; −0.5 to 0: temporary recovery, one dekad only); dry soil alone starts a warning
+  unless rain is above normal (SPI-1 > 0.5 and SPI-3 > 0); dry soil with stressed vegetation starts an alert without dry rain.
+- Masks: `snow` (soil and fAPAR ignored), `off_season` (fAPAR ignored); fAPAR below normal is ignored when SPI-1 > 1 (too wet).
+- Choices where the table is unclear: its heading "!(SPI-1>0.5) AND (SPI-3>0)" is read as "not both"; after an alert with dry soil the three fAPAR
+  steps apply whatever the rain. Not followed: EDO's 30- and 90-day SPI per dekad (here monthly), ERA5, LISFLOOD and satellite inputs.
+- Dresden-Klotzsche, April–October dekads in drought, v2 → v4: 2018 57 → 57 %, 2019 71 → 86, 2020 90 → 90, 2022 62 → 76; 2015 is still missed.
+  DE-Tha: alerts in 2022 are now June–August and December (v2: June–October, December). False winter alerts become fewer but remain. Not validated.
+
+## STIC and TSEB-PT against reference code (2026-12-10)
+
+- **TSEB-PT** against the pyTSEB fork of [renner_using_2019] (GPL; used as a reference, no code copied), half-hourly daytime data of May–September,
+  identical net radiation in both. Bug fixed: α, lowered in one stability step, was never reset. Now λE r = 0.985 (DE-Tha, LAI 7; before 0.932) and ≥ 0.996
+  (DE-RuS LAI 3, IT-Tor LAI 1–2, DE-Tha LAI 3); mean difference −8 to 0 W m-2. At LAI 7 the soil temperature is hardly determined (f_c = 0.97), so
+  both codes are uncertain there. Not tested: the reference's own radiation scheme.
+- **STIC** against the result table shipped with STIC-JPL 1.6.0 (1061 ECOSTRESS overpasses; data only, code not run): r = 0.71, after capping λE at the
+  available energy by day, as there, 0.85; bias +24 W m-2. The rest is its iteration and empirical switches, which ETkit leaves out; its runs end at 30
+  iterations without converging.
+- **The weakness on dry surfaces is the method's.** Where towers measure λE below 10 % of the available energy, STIC-JPL's own table has 42 % (ETkit 54 %).
+- The meta-analysis is unchanged: responses to soil water move by at most 1 point.
+- pyTSEB 2.5.4 (PyPI) was not run.

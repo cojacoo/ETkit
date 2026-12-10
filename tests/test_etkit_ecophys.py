@@ -93,6 +93,15 @@ def test_tseb_pt_closes_energy_and_responds_to_tsurf():
     assert ((r[1]["T"] + r[1].Es) <= 500 * 0.0864 / 2.44 + 1e-9).all()
 
 
+def test_tseb_pt_against_reference_code():
+    # pyTSEB fork of Renner et al. (2019), github.com/ClaireBrenner/pyTSEB_Renner_et_al2018, same net radiation [W m-2]
+    idx = pd.date_range("2022-07-01 10:00", periods=5, freq="30min")
+    c = lambda v: pd.Series(v, idx, dtype=float)
+    out = et.aet.tseb_pt(c([26, 30, 34, 38, 28]), c(25), c(50), c([3, 3, 3, 3, 1]), c(500 * 0.0864), 2.0, 0.5, 3.0, pressure=c(100))
+    le = out * (2.501 - 2.361e-3 * 25) / 0.0864
+    assert np.allclose(le, [402.4, 327.3, 195.8, 0.0, 385.5], atol=8)
+
+
 def test_catalogue_and_info(capsys):
     cat = et.catalogue()
     assert {"inputs", "timestep", "params", "returns"} <= set(cat.columns)

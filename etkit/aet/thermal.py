@@ -79,7 +79,7 @@ def stic(tsurf, tmean, rh, rn, g=0.0, alpha=1.26, closure="2015", pressure=None,
     -----
     The JPL code (STIC-JPL) adds empirical switches for dry and sparse
     surfaces (root-zone moisture, FVC ≤ 0.25) and an iteration of the
-    canopy-air vapour pressure; they are not included. Use half-hourly data.
+    canopy-air vapour pressure; they are not included. By day λE is capped at φ, as there. Use half-hourly data.
     """
     pressure = calc_press(elevation, pressure)
     gam = calc_psy(pressure, tmean) * 10                            # hPa K-1
@@ -103,7 +103,7 @@ def stic(tsurf, tmean, rh, rn, g=0.0, alpha=1.26, closure="2015", pressure=None,
     gs = np.clip(ga * grad / deficit, 1e-4, 0.2)
     vpd = es_a - ea
     le = (dlt * phi + rho * CP * ga * vpd) / (dlt + gam * (1 + ga / gs))
-    le = np.where(np.isfinite(le), le, np.nan)
+    le = np.where(np.isfinite(le), np.where((le > phi) & (phi > 0), phi, le), np.nan)   # by day at most the available energy
     return _out(getattr(tmean, "index", None), calc_lambda(tmean), le, "STIC", full,
                 M=m, gA=ga, gS=gs, EF=ef)
 
@@ -178,7 +178,8 @@ def tseb_pt(tsurf, tmean, rh, wind_z, rn, lai, canopy_height, wind_height, temp_
         u_dz = uc * np.exp(-a * (1 - (d + z0m) / h))
         u_s = uc * np.exp(-a * (1 - 0.05 / h))
         rx = 90.0 / lai * np.sqrt(leaf_width / u_dz)
-        for _ in range(12):                                     # alpha reduction loop
+        alpha_ = np.full_like(ta, alpha)                        # every stability step starts from potential transpiration
+        for _ in range(14):                                     # alpha reduction loop
             lec = np.maximum(alpha_ * fg * dlt / (dlt + gam) * rnc, 0)
             hc = rnc - lec
             for _ in range(15):                                 # T_c / T_s fixed point

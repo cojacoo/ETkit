@@ -31,7 +31,7 @@ def run_cdi(steps, **kw):
     """One step per month (SPI is monthly), read at its first dekad."""
     m = pd.date_range("2000-01-01", periods=len(steps), freq="MS")
     dry, sm, fa = (pd.Series(v, index=m, dtype=float) for v in zip(*steps))
-    return ind.cdi(dry * 0, np.where(dry, -1.5, 0) + dry * 0, sm, fa, **kw).astype(int).tolist()
+    return ind.cdi(dry * 0, np.where(dry, -1.5, 0) + dry * 0, sm, fa, version=2, **kw).astype(int).tolist()
 
 
 @pytest.mark.parametrize("state, expected", FIG4)
@@ -42,14 +42,42 @@ def test_cdi_reproduces_figure_4(state, expected):
             assert got[-1] == want and (not PATH[prev] or got[-2] == prev)
 
 
+# CDI v4.1.1 factsheet, table 2a: (SPI-1, SPI-3, z_sm, z_fapar) -> stage after previous 0/4, 1, 2, 5, 3, 6
+L, M, H = -0.7, -0.2, 0.5                                             # recovery steps of an anomaly
+A, B, C, F = (0, 0.2), (0, -1.5), (0, 0.2), (0, -1.5)                 # normal or dry precipitation
+WET = (0.7, 0.2)                                                      # SPI-1 > 0.5 and SPI-3 > 0
+V4 = [((*A, L, H), (0, 4, 2, 4, 4, 4)), ((*A, M, H), (0, 4, 5, 4, 4, 4)), ((*A, H, H), (0, 4, 4, 4, 4, 4)),
+      ((*A, H, L), (0, 4, 4, 4, 3, 4)), ((*A, H, M), (0, 4, 4, 4, 6, 4)),
+      ((*B, L, H), (1, 1, 2, 1, 1, 1)), ((*B, M, H), (1, 1, 5, 1, 1, 1)), ((*B, H, H), (1, 1, 1, 1, 1, 1)),
+      ((*B, H, L), (1, 1, 1, 1, 3, 1)), ((*B, H, M), (1, 1, 1, 1, 6, 1)),
+      ((*WET, D, H), (0, 2, 2, 2, 2, 2)), ((*C, D, H), (2, 2, 2, 2, 2, 2)),
+      ((*C, D, L), (2, 2, 2, 2, 3, 2)), ((*C, D, M), (2, 2, 2, 2, 6, 2)),
+      ((*A, H, D), (0, 3, 3, 3, 3, 3)), ((*A, D, D), (3,) * 6),
+      ((*F, D, H), (2,) * 6), ((*F, D, L), (2, 2, 2, 2, 3, 2)), ((*F, D, M), (2, 2, 2, 2, 6, 2)),
+      ((*F, H, D), (3,) * 6), ((*F, D, D), (3,) * 6),
+      ((1.2, 0.2, H, D), (0, 4, 4, 4, 4, 4))]                          # too wet: stressed vegetation is not drought
+PATH4 = {0: [], 4: [(*B, H, H), (*A, H, H)], 1: [(*B, H, H)], 2: [(*B, D, H)], 5: [(*B, D, H), (*A, M, H)],
+         3: [(*B, H, D)], 6: [(*B, H, D), (*A, H, M)]}
+
+
+@pytest.mark.parametrize("state, expected", V4)
+def test_cdi_v4_reproduces_the_factsheet(state, expected):
+    for group, want in zip(((0, 4), (1,), (2,), (5,), (3,), (6,)), expected):
+        for prev in group:
+            steps = PATH4[prev] + [state]
+            m = pd.date_range("2000-01-01", periods=len(steps), freq="MS")
+            got = ind.cdi(*(pd.Series(v, index=m, dtype=float) for v in zip(*steps))).astype(int).tolist()
+            assert got[-1] == want and (not PATH4[prev] or got[-2] == prev)
+
+
 def test_cdi_recovery_limit_gap_and_lag():
     assert run_cdi([(1, D, OK)] + [(0, N, OK)] * 6) == [2, 5, 5, 5, 5, 4, 0]     # 4 dekads, then over
     assert run_cdi([(1, OK, D)] + [(0, D, N)] * 5) == [3, 6, 6, 6, 6, 2]
     m = pd.date_range("2000-01-01", periods=3, freq="MS")
     s = pd.Series([-1.5, 0, 0], index=m)
     z = pd.Series([0.5, np.nan, D], index=m)
-    assert ind.cdi(s * 0, s, z).fillna(-9).tolist() == [1, -9, 2]               # the gap keeps the event alive
-    lagged = ind.cdi(s * 0, s, z.fillna(0.5), spi_lag=1)
+    assert ind.cdi(s * 0, s, z, version=2).fillna(-9).tolist() == [1, -9, 2]               # the gap keeps the event alive
+    lagged = ind.cdi(s * 0, s, z.fillna(0.5), spi_lag=1, version=2)
     assert np.isnan(lagged.iloc[0]) and lagged.iloc[1] == 1                     # SPI of January acts in February
 
 
@@ -58,7 +86,12 @@ def test_compute_cdi_and_dekads():
     assert set(d.index.day) == {1, 11, 21} and d.iloc[2] == pytest.approx(P["1981-01-21":"1981-01-31"].mean())
     out = ind.compute_cdi(P, SWC, FAPAR)
     assert {0, 1, 2, 3, 4} <= set(out.cdi.dropna()) <= set(range(7))
-    assert (out.cdi[out.z_fapar < -1].dropna().isin([0, 3])).all()
+    v2 = ind.compute_cdi(P, SWC, FAPAR, version=2)
+    assert (v2.cdi[v2.z_fapar < -1].dropna().isin([0, 3])).all()
+    assert ((out.cdi != 3) | (out.z_fapar <= -0.5)).all()                       # alert needs stressed vegetation
+    summer = pd.Series(IDX.month.isin(range(5, 10)), index=IDX)
+    assert not ind.compute_cdi(P, SWC, FAPAR, off_season=~summer).cdi[lambda c: ~c.index.month.isin(range(5, 10))].eq(3).any()
+    assert not ind.compute_cdi(P, SWC, FAPAR, snow=summer).cdi[lambda c: c.index.month.isin(range(5, 10))].isin([2, 3, 5, 6]).any()
     assert not ind.compute_cdi(P, SWC).cdi.isin([3, 6]).any()                   # no fAPAR, no alert
     assert ind.compute_cdi(P, SWC * 7 + 3).cdi.equals(ind.compute_cdi(P, SWC).cdi)  # any linear soil-water unit
     with pytest.warns(UserWarning, match="baseline"):

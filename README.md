@@ -171,7 +171,7 @@ $^a$ $T_{max}$ and $T_{min}$ can also be provided. $^b$ $RH_{max}$ and $RH_{min}
 | Interception | `partition.gash`, `partition.rutter` | Ei | P (, Ep) | Gash et al. (1995); Rutter et al. (1971) |
 | Snow sublimation | `partition.kuzmin` | E from snow | T, u, ea | Kuzmin (1953) |
 | Palmer water balance | `indices.palmer_water_balance` | the bucket inside scPDSI (AET, runoff, storage); `evaporation="two_stage"` (also in `compute_scpdsi`) limits the surface layer to stage 1 (9 mm) + the stage-2 rate e2 | P, PET, AWC (, e2) | Palmer (1965); Shokri & Or (2011) |
-| CDI-v2 (European Drought Observatory) | `indices.compute_cdi` (`cdi` for own anomalies) | combined drought stage 0–6 per dekad | P, soil water (, fAPAR) | Cammalleri et al. (2021); Sepulcre-Canto et al. (2012) |
+| CDI v4.1 (European Drought Observatory; `version=2` for CDI-v2) | `indices.compute_cdi` (`cdi` for own anomalies) | combined drought stage 0–6 per dekad | P, soil water (, fAPAR, snow, crop season) | EDO (2026); Cammalleri et al. (2021); Sepulcre-Canto et al. (2012) |
 | Australian CDI | `indices.percentile_cdi` | combined drought index | P, soil water, PET (, fAPAR/NDVI) | Guillory et al. (2023) |
 | MSDI | `indices.msdi` | joint P + soil-water drought index | P, soil water | Hao & AghaKouchak (2014) |
 | Standardised index of any variable (soil water, SGI groundwater, streamflow) | `indices.standardized` | rank-based drought index | the variable | Bloomfield & Marchant (2013) |
