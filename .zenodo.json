@@ -5,10 +5,7 @@
   "upload_type": "software",
   "access_right": "open",
   "creators": [
-    {"name": "Jackisch, Conrad", "affiliation": "TU Bergakademie Freiberg"},
-    {"name": "Vremec, Matevz", "orcid": "0000-0002-2730-494X"},
-    {"name": "Collenteur, Raoul A.", "orcid": "0000-0001-7843-1538"},
-    {"name": "Birk, Steffen", "orcid": "0000-0001-7474-3884"}
+    {"name": "Jackisch, Conrad", "affiliation": "TU Bergakademie Freiberg"}
   ],
   "related_identifiers": [
     {"identifier": "10.5194/gmd-17-7083-2024", "relation": "isDerivedFrom", "resource_type": "publication-article"}

@@ -9,15 +9,6 @@ date-released: 2026-12-10
 authors:
   - family-names: Jackisch
     given-names: Conrad
-  - family-names: Vremec
-    given-names: Matevz
-    orcid: "https://orcid.org/0000-0002-2730-494X"
-  - family-names: Collenteur
-    given-names: Raoul A.
-    orcid: "https://orcid.org/0000-0001-7843-1538"
-  - family-names: Birk
-    given-names: Steffen
-    orcid: "https://orcid.org/0000-0001-7474-3884"
 references:
   - type: article
     title: "PyEt v1.3.1: a Python package for the estimation of potential evapotranspiration"

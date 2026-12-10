@@ -9,9 +9,6 @@ description = "Evapotranspiration methods (potential, actual, partitioned) and d
 readme = "README.md"
 authors = [
     {name = "Conrad Jackisch"},
-    {name = "Matevz Vremec (pyet)"},
-    {name = "Raoul Collenteur (pyet)"},
-    {name = "Steffen Birk (pyet)"},
 ]
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY.md"]
