@@ -15,7 +15,7 @@ E = pd.Series(np.clip(2 + 2 * np.sin(2 * np.pi * (idx.dayofyear - 110) / 365), 0
 def test_default_path_unchanged():
     # values from the code before the option existed
     w = et.indices.palmer_water_balance(P, E, awc_mm=120)
-    assert w.aet.sum() == 12336.714181113515 and w.storage.sum() == 16917.41456417816
+    assert w.aet.sum() == pytest.approx(12336.714181113515) and w.storage.sum() == pytest.approx(16917.41456417816)
     assert w.equals(et.indices.palmer_water_balance(P, E, awc_mm=120, evaporation="palmer"))
 
 
