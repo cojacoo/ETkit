@@ -95,7 +95,7 @@ def test_from_meteostat_units_and_call():
     idx = pd.date_range("2020-01-01", periods=3)
     ms = pd.DataFrame({"tmin": [1.0, 2, 3], "tmax": [9.0, 10, 11], "wspd": [36.0, 36, 36],
                        "rhum": [80.0, 80, 80], "pres": [1013.0, 1013, 1013],
-                       "tsun": [120.0, 0, 60], "prcp": [0.0, 5, 1]}, index=idx)
+                       "tsun": [120.0, 0, 60], "prcp": [0.0, 5, 1]}, index=idx).convert_dtypes()   # as Meteostat 2 delivers it
     f = et.forcing.from_meteostat(ms, lat_deg=50.0, elevation=300.0)
     assert f["wind"].iloc[0] == pytest.approx(10 * 0.748, abs=1e-2)  # 36 km/h at 10 m
     assert f["n"].iloc[0] == 2.0 and f["pressure"].iloc[0] == pytest.approx(101.3)

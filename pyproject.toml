@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ETkit"
 dynamic = ["version"]
-description = "Evapotranspiration methods (potential, actual, partitioned) and drought indices with a scikit-style API; a fork of pyet"
+description = "Evapotranspiration methods (potential, actual, partitioned) and drought indices with a scikit-style API; consolidates pyet and other packages"
 readme = "README.md"
 authors = [
     {name = "Conrad Jackisch"},
@@ -35,10 +35,10 @@ classifiers = [
 [project.optional-dependencies]
 ml = ["scikit-learn"]
 data = ["pyarrow"]
-meteostat = ["meteostat"]
+meteostat = ["meteostat>=2"]
 test = ["pytest", "pyarrow", "scikit-learn"]
 examples = [
-    "ipywidgets", "jupyterlab", "netcdf4", "openpyxl",
+    "ipywidgets", "jupyterlab", "meteostat>=2", "netcdf4", "openpyxl",
     "plotly", "pyarrow", "scikit-learn", "streamlit",
 ]
 docs = [

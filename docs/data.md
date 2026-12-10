@@ -19,7 +19,7 @@ spei3 = compute_spei(df.precip, eto, scale=3)
 ```
 
 Sources: DWD Climate Data Center (daily `kl` and `solar`, CC BY 4.0) and Meteostat
-(`et.forcing.from_meteostat`, unit conversion only).
+(`et.forcing.from_meteostat` converts the table that the `meteostat` package fetches).
 
 ## Measured ET
 
