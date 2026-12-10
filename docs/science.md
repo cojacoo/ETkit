@@ -16,7 +16,7 @@ choices we made, and what was checked against what. BibTeX entries live in
 > | Haude PET | use `haude_daily` (factors fitted to DWD VPGH) | `haude` on daily means (−35 %) |
 > | DE-RuS coordinates | 50.865906 N, 6.4471445 E, 106 m (ICOS metadata) | 103 m |
 >
-> User-facing guidance (units, method choice, quickstart) is in the README; `et.info(name)` gives each
+> User-facing guidance: README, [methods](methods.md), [data](data.md); `et.info(name)` gives each
 > method's inputs, time step and caveats.
 
 ## Sources surveyed (2026-11-27)
@@ -112,7 +112,7 @@ about 2.6× too small and PET 23 % too low on synthetic test data.
 
 Source: Szilagyi (2021), "On the thermodynamic foundations of the complementary relationship of
 evaporation" [szilagyi_thermodynamic_2021]. A corrigendum exists (J. Hydrol. 595, 126031) but has
-not been checked yet. **TODO:** check it.
+not been checked yet.
 
 The paper derives the CR from the isenthalps (slope −γ) of the air at measurement height and of the
 surface in the e–T phase diagram. A linear CR follows from a constant relative speed along both
@@ -163,9 +163,8 @@ isenthalps; relaxing that assumption gives the nonlinear CR. Points relevant to 
     pyet's `calc_rad_net` and `calc_ea`, so they appear as `any_of` groups.
   - `query(needs=...)` is only a pre-filter: a method may still need `lat` for clear-sky
     radiation.
-- **Check against pyet's `methods.xlsx`:** every driver ticked there is an argument of the
-  function (test `test_drivers_agree_with_pyet_methods_table`). The xlsx is now redundant
-  with the registry but kept as pyet's documentation.
+- **Checked against pyet's `methods.xlsx`:** every driver ticked there is an argument of the
+  function. The table is now redundant with the registry and was removed (2026-12-10).
 - **Families:** combination, radiation (equilibrium and radiation-based), temperature,
   humidity and complementary, as in PLAN.md.
   - Oudin and Hargreaves are filed as temperature methods: they use only T plus
@@ -184,8 +183,7 @@ isenthalps; relaxing that assumption gives the nonlinear CR. Points relevant to 
   Cn/Cd or albedo are not free.
 - **`calibrated` (region/climate of the original calibration)** is filled from memory of
   the review literature (McMahon et al. 2013; Xu & Singh 2000/2001; Oudin et al. 2005).
-  **TODO:** verify each entry against the original paper. `known_bias` and
-  `taxonomy_burns2026` stay empty until phases 3 and 6.
+  **Open:** verify each entry against the original paper.
 - `fao_24` is dated 1977 (Doorenbos & Pruitt, FAO-24) but cites
   [jensen_evapotranspiration_1990], as in pyet. `pm_asce` is dated 2005 (ASCE-EWRI
   standardised equation).
@@ -242,8 +240,8 @@ isenthalps; relaxing that assumption gives the nonlinear CR. Points relevant to 
   19–23) are registered as AET methods `evap_N`, with free parameters smax, p1, p2.
   - 12, 17 and 18 use deficit or signed stores, and 8, 9 and 14–16 need two stores. They
     are flux functions only, for use in multi-store models later.
-  - Burns et al. (2026) also tested 15 MARRMoT AET functions, but I have not checked that
-    it is the same 15. **TODO:** fill `taxonomy_burns2026` from their table.
+  - Burns et al. (2026) also tested 15 MARRMoT AET functions; names and ranks are in
+    `et.aet.bucket.catalogue()`.
 - **Parameter bounds** (registry `bounds`, ETkit choice; MARRMoT gives ranges per model,
   not per flux):
   - fractions in [0, 1]
@@ -260,7 +258,7 @@ isenthalps; relaxing that assumption gives the nonlinear CR. Points relevant to 
 - `feddes`: α(h) after [feddes_simulation_1978]. h3 is interpolated between h3h (Tp ≥ 5 mm
   d-1) and h3l (Tp ≤ 1 mm d-1), as in SWAP.
   - Defaults: h1 = −10, h2 = −25, h3h = −200, h3l = −800, h4 = −8000 cm, i.e. SWAP's grass
-    values from memory. **TODO:** verify against the SWAP manual or Feddes et al. (1978).
+    values from memory. **Open:** verify against the SWAP manual or Feddes et al. (1978).
 
 ### Budyko curves (`etkit.aet.budyko`)
 
@@ -284,7 +282,7 @@ Notes:
     `_cr_terms` against pyet's own Penman and PT.
 - `granger_gray` [granger_evaporation_1989]: generalised Penman with relative evaporation
   G = 1/(0.793 + 0.20 e^{4.902 D}) + 0.006 D and relative drying power D = E_a/(E_a + Q_n).
-  - Constants are the 1989 fit, from memory; **TODO:** verify against the paper. Granger &
+  - Constants are the 1989 fit, from memory; **Open:** verify against the paper. Granger &
     Pomeroy (1997) revised G; not implemented.
 - **Not done:** Morton CRAE/WREVAP. It is iterative with many empirical constants and
   needs the original report (Morton 1983); moved to phase 5 together with CRWE/WEE.
@@ -313,11 +311,6 @@ Inputs: P = 730, FAO-56 ETo = 735, φ = 1.01.
   months per year.
 - `evap_7` = `evap_19` at p1 = p2 = 1 by construction.
 
-### References
-
-- DOIs and pages of the new BibTeX entries are from memory. **TODO:** verify before the docs
-  build.
-
 ## Phase 4: partitioning, more indices, inspection (2026-11-27)
 
 ### Partitioning (`etkit.partition`)
@@ -333,13 +326,13 @@ Inputs: P = 730, FAO-56 ETo = 735, φ = 1.01.
     r_a = r_a^a + r_a^c and r_s = r_s^c.
   - **ETkit simplification:** r_a^a comes from the FAO log profile, r_a^s = r_a^a,
     r_a^c = r_b/(2 LAI) with r_b = 25 s m-1, and r_s^c = r_l/(0.5 LAI) as in FAO-56.
-    **TODO:** Shuttleworth & Gurney (1990) eddy-diffusivity resistances.
+    **Open:** Shuttleworth & Gurney (1990) eddy-diffusivity resistances.
 - **Soil evaporation:**
   - `ritchie` [ritchie_model_1972]: two stages, with U and α; rain refills the stage-2
     deficit first.
   - `black` [black_prediction_1969] is Ritchie with U = 0 (ΣE = β√t).
   - `boesten_stroosnijder` [boesten_simple_1986]: ΣE = β√ΣEp after ΣEp > β². After rain,
-    ΣEp is recomputed from ΣE, as in SWAP (from memory, **TODO:** check the SWAP manual).
+    ΣEp is recomputed from ΣE, as in SWAP (from memory, **Open:** check the SWAP manual).
   - The tests check each cumulative law exactly.
   - **Not done:** Belmans et al. (1983); I could not pin down its formulation.
 - **Interception:**
@@ -349,7 +342,7 @@ Inputs: P = 730, FAO-56 ETo = 735, φ = 1.01.
     [rutter_predictive_1971], D_s = 0.002 mm min-1 and b = 3.7 mm-1. Meant for hourly steps;
     the test checks mass balance.
 - **`kuzmin`:** sublimation E = (0.18 + 0.098 u)(e_s,ice − e_a) [hPa], T_s = min(T_a, 0).
-  - Coefficients from memory via the GERICS lexicon. **TODO:** check whether Kuzmin's u is
+  - Coefficients from memory via the GERICS lexicon. **Open:** check whether Kuzmin's u is
     at 2 m or 10 m.
 
 ### Indices
@@ -447,7 +440,7 @@ Inputs: P = 730, FAO-56 ETo = 735, φ = 1.01.
   - Its radiation steps match (G 176.46 vs 176.47, RW 74.43 vs 74.45).
   - Its f_T = 28.243 needs an unclipped stability factor ξ = 0.9145, against S7.4/C-29a
     (ξ ≥ 1) and the Fortran. Even unclipped, EP is 119.5 (table 122.4).
-  - ETkit follows the Fortran. **TODO:** check against Morton (1983b) or the original
+  - ETkit follows the Fortran. **Open:** check against Morton (1983b) or the original
     WREVAP.
 - Calibrations:
   - "morton1983": b1 = 14, b2 = 1.2, fz = 28.
@@ -490,7 +483,7 @@ Inputs: P = 730, FAO-56 ETo = 735, φ = 1.01.
 - LE gap filling: mean diurnal course (same half-hour, ±7 days); a day needs at least 50 %
   measured half-hours.
 - `et_obs_ebc` = et_obs × (Rn − G)/(H + LE), daily, where the ratio lies in [0.5, 2].
-- Wind height 42 m from memory of the tower setup (**TODO:** confirm in the ICOS station
+- Wind height 42 m from memory of the tower setup (**Open:** confirm in the ICOS station
   metadata). It is converted to 2 m with FAO-56 eq. 47, which is crude over forest.
 
 ### 2021–2026 results
@@ -619,7 +612,7 @@ Inputs: P = 730, FAO-56 ETo = 735, φ = 1.01.
   - eddy-covariance ET (`et_obs_ebc`)
   - AMBAV is no longer used in notebook 12.
 - **Reader:** `forcing.icos.etc_l2` returns `swc_level1…4`, each the mean over the profiles at
-  that depth level. The depths themselves are in the ICOS site metadata; **TODO:** add them.
+  that depth level. The depths themselves are in the ICOS site metadata; **Open:** add them.
 - **Forcing for the indices:** DWD Dresden-Klotzsche (22.6 km, 228 m), 1991–2026, the nearest
   station with radiation and wind. Dippoldiswalde-Reinberg is closer (11.5 km, 359 m) but
   lacks wind, sunshine and radiation.
@@ -667,7 +660,7 @@ scPDSI and Palmer ET. Traced through reference data, aggregation window and calc
     Dresden-Klotzsche 1991–2010 (0.136–0.268).
     - Validation: 2011–2025 +2 % (KGE 0.95), Chemnitz 2011–2025 +7 % (KGE 0.92).
     - The winter factors (0.14–0.18) agree in size with DWD crop-factor tables (0.135–0.18).
-    - **TODO:** compare with the DVWK-M 238 / DWA-M 504 grass factors.
+    - **Open:** compare with the DVWK-M 238 / DWA-M 504 grass factors.
   - `haude` itself is unchanged (pyet API); its docstring warns about daily means.
 - **Calculation error 3, truncated index period.** `compute_spi`, `compute_spei` and
   `compute_scpdsi` cut the series at the last December. 2026-01 to 2026-08 (8 of 68 check
@@ -827,7 +820,7 @@ previous code (regression test pins the values of commit 19b74ac).
 - **Deviations:**
   - The JPL code sets f_wet ≈ 0 below RH 0.7 (ECOSTRESS C3). ETkit keeps the published RH⁴.
   - ETkit runs on daily means instead of instantaneous values, and takes fAPAR directly; NDVI is
-    optional via `fapar_from_ndvi`.
+    optional (not kept).
 - **Bug found while testing (my own):** T_opt from the mean of daily ratios picked arbitrary
   months, because VPD → 0 on humid days. Fixed by using the ratio of monthly means.
 - α is a free parameter for `fit`.
@@ -840,7 +833,7 @@ previous code (regression test pins the values of commit 19b74ac).
 - ET is capped at PT PET.
 - **Unit issue:** p = 1/(1+PET) − 0.1/(1+h) receives PET in W m-2 in the JPL code, which makes
   p ≈ −0.1/(1+h). ETkit uses mm d-1, which gives p = 0.1–0.5, like the FAO-56 depletion
-  fraction. **TODO:** check the unit in Purdy et al. (2018).
+  fraction. **Open:** check the unit in Purdy et al. (2018).
 - θ_fc, θ_wp default to the 95th/5th percentiles of the SWC record.
 
 ### Optimality ET (`aet.tan2023`, `aet.pmodel_gpp`)
@@ -898,7 +891,6 @@ previous code (regression test pins the values of commit 19b74ac).
   - Summer GPP ≈ 8.8 g C m-2 d-1, χ ≈ 0.72, G_s ≈ 2.9 mm s-1.
   - Eq. 8 always gives T:ET > 1 (median 1.19), so ET = T. The empirical partition does not
     resolve dense canopies.
-- **TODO:** verify the DOIs of Fisher 2008, Purdy 2018 and Wang 2017 (written from memory).
 
 ## PM-JPL, STIC, TSEB-PT and method navigation (2026-11-27)
 
@@ -948,8 +940,6 @@ Bias against LE × daily EBC ratio:
     is about ±100 W m-2 of H.
   - Both models close R_n − G by construction and put the gap into LE.
   - This is a known limit of thermal methods over tall, rough forest. No tuning was done.
-- **TODO:** verify the DOIs of Mu 2011, Mallick 2014/2015, Norman 1995 and Kustas & Norman 1999
-  (written from memory).
 
 ## Driver importance and interactions per time scale (notebook 11, 2026-11-27)
 
@@ -1068,14 +1058,8 @@ documentation, ran the workflows, answered each other's reports and agreed on a 
 
 ### Open (decision or larger work)
 
-- Sphinx documentation is still pyet's:
-  - the API pages for ETkit modules are missing;
-  - the gallery covers only 01–10;
-  - the units page has errors;
-  - the build needs the online Zotero library.
-- `CITATION.cff`, pyproject authors/URLs and the LICENSE copyright line are still pyet's: an author
-  decision.
-- PLAN.md layout/API sections are outdated.
+- The Sphinx pages, `CITATION.cff`, pyproject, LICENSE and PLAN.md were still pyet's or outdated; done on
+  2026-12-10, see "Clean-up" at the end of this file.
 - Caveats that live only in this log should move into the docstrings: Granger-Gray constants, Feddes
   defaults, Kuzmin wind height, `shokri_or` factor 4, SPEI Pearson III, index NaN filling.
 
@@ -1299,7 +1283,7 @@ At SN-Dhr within July–October the water effect below the threshold is 0.15 [�
   soil water 2014–2019 only). Proposed instead: IT-Tor (2160 m) and FR-FBn (Mediterranean, windy). Their
   station metadata list four-component radiation, soil heat flux and soil water; completeness over the
   years can only be seen in the files.
-- **Parquet:** `docs/examples/src/flux_to_parquet.py` writes daily files for the usable sites to
+- **Parquet:** `analysis/flux_to_parquet.py` writes daily files for the usable sites to
   `docs/examples/data/flux/` (3 sites, 2.5 MB, from 484 MB of zips). Citation and licence are in `df.attrs`.
   Values are means of all half-hours, gap-filled ones included; `le_measured` gives the measured share.
 - The portal lists Tagesson, Merbold and Coyle twice; the duplicates were removed from the BibTeX.
@@ -1329,7 +1313,7 @@ Same method, June–September, files [fluxnet_tor_2026, fluxnet_fbn_2026].
 
 ### Half-hourly data as Parquet (2026-12-10)
 
-`docs/examples/src/icos_zip_to_parquet.py` turned the 12 ICOS zips (1.2 GB) into Parquet (0.4 GB). Every kept value was
+`analysis/icos_zip_to_parquet.py` turned the 12 ICOS zips (1.2 GB) into Parquet (0.4 GB). Every kept value was
 compared with the zip (relative tolerance 1e-6, float32). Left out: the USTAR-threshold and uncertainty variants of NEE,
 RECO and GPP. They can only be had by downloading again (handles in each file's `df.attrs["citation"]`).
 
@@ -1344,7 +1328,7 @@ of the record's soil water) sees only *relative* wetness; give it field capacity
 
 `inspection.control_response`: multiple regression of daily ET on soil water, Rn, VPD and wind, all as deviations from the
 calendar month; result in % of mean ET per standard deviation of the control [5–95 %, resampling months].
-Script: `docs/examples/src/et_controls.py`. Rain-free days, split at the soil-water threshold. The threshold of the odd years comes
+Script: `analysis/et_controls.py`. Rain-free days, split at the soil-water threshold. The threshold of the odd years comes
 from the even years and the reverse. FR-FBn: rain of 30 days instead of soil water, uncorrected ET; DE-Tha 2019–2025.
 
 ### Observed
@@ -1405,7 +1389,7 @@ relative response is judged, not their level. Canopy wetness is not tested (rain
 
 ## Wet and dry canopy, half-hourly (2026-12-10)
 
-Script `docs/examples/src/et_wet_canopy.py`. Wet: ≥ 0.4 mm of measured rain in 2.5 h; dry: none in 24 h. Measured fluxes only, May–Sep
+Script `analysis/et_wet_canopy.py`. Wet: ≥ 0.4 mm of measured rain in 2.5 h; dry: none in 24 h. Measured fluxes only, May–Sep
 (IT-Tor Jun–Sep, FR-FBn all year). True LE lies roughly between measured LE (gas analysers lose signal in rain) and
 the residual Rn − G − H (takes the whole closure gap). The three open-path sites measure only *after* rain.
 
@@ -1432,7 +1416,7 @@ Wet canopy, daytime [W m-2]; "Penman" has r_s = 0 and the tower's own aerodynami
 
 ## Thermal and fAPAR methods against observed responses (2026-12-10)
 
-Script `docs/examples/src/et_controls_thermal.py`. Response to soil water on dry soil [% of mean ET per standard deviation]:
+Script `analysis/et_controls_thermal.py`. Response to soil water on dry soil [% of mean ET per standard deviation]:
 
 | site (days) | observed | STIC | PT-JPL | PT-JPL-SM | PM-JPL | TSEB-PT |
 |:--|--:|--:|--:|--:|--:|--:|
@@ -1488,7 +1472,7 @@ None has a texture-based threshold, the decline at high demand, or drainage comp
 **Open:** predict each site's threshold from soil texture alone (their critical water content), without any ET data, and compare with the
 fitted 6–20 vol-%. Needs the sites' soil texture.
 
-## scPDSI: two bugs fixed, one open (2026-12-10)
+## scPDSI: three bugs fixed (2026-12-10)
 
 - **Fixed: missing rain was read as zero.** Three missing months (synthetic record) gave scPDSI −5.0 instead of −0.9 and a distortion
   of about a year. Gap months now count as average for the soil-water state, with a warning, and are NaN in the result. Same in
@@ -1504,8 +1488,7 @@ fitted 6–20 vol-%. Needs the sites' soil texture.
     of the 2 % and 98 % values: ours follow the paper. Synthetic record: r = 0.978 (largest single difference 2.9, where the two differ on the
     spell a month belongs to), with the package's scaling 1.000.
   - DE-Tha (2021–2026-08, AWC 100 mm): scPDSI vs measured soil-water anomaly now 0.41–0.51 (was 0.48–0.52), still ties within ±0.15.
-    Correct does not mean better here. Earlier scPDSI values in this file come from the old code. Notebook 12 is rerun, notebook 11 is not
-    (its environment lacks ipywidgets).
+    Correct does not mean better here. Earlier scPDSI values in this file come from the old code. Notebooks 11 and 12 are rerun.
 
 ## Threshold from soil texture: DE-Tha (2026-12-10)
 
@@ -1557,7 +1540,7 @@ image and is tested cell by cell. What is new against v2:
 
 ## Time of day: does ET follow the sun? (2026-12-10)
 
-`inspection.phase_lag` [renner_using_2019], script `docs/examples/src/et_phase_lag.py`. Shift of each flux against solar radiation [min], negative =
+`inspection.phase_lag` [renner_using_2019], script `analysis/et_phase_lag.py`. Shift of each flux against solar radiation [min], negative =
 earlier; regression on radiation and its rate of change within the day. Days of `et_controls.py`, only measured LE, every method on the same
 half-hours (> 50 W m-2). 5–95 % from resampling months. "dry − wet" gives the wet days the dry days' mix of calendar months.
 
@@ -1588,3 +1571,37 @@ half-hours (> 50 W m-2). 5–95 % from resampling months. "dry − wet" gives th
   not to soil water. The r_s of "constant r_s" comes from the measured LE of the same day. Font-Blanche has 82 wet days. The gate
   days differ from the matched months (FR-FBn 6, 8, 9).
 - DATTUTDUT (Timmermans et al. 2015) was looked at and not added: it scales each pixel between the coldest and hottest of a thermal image.
+
+## Clean-up (2026-12-10)
+
+- **`pdsi` was wrong.** It still came from a second, inherited spell routine. With the routine rewritten for scPDSI and Palmer's fixed
+  factors, `pdsi` agrees with the R package to 1e-6 (Lubuge, 684 months); before, r = 0.998 with single months off by up to 1.0. The old routine
+  is gone. `scpdsi`, `phdi`, `pmdi`, `zindex` and Palmer's water balance are unchanged.
+- **SPI, SPEI and the Z-index rewritten** in about a third of the code (`indices/drought.py` 1568 → 510 lines). Results agree to 1e-8 with the earlier ones,
+  except SPI with the gamma distribution in months with zero rain: the share of dry months is now counted in the calibration years instead of over
+  all rows including padding (difference up to 0.02).
+- **Removed:** the low-level `spi`, `spei`, `scpdsi`, `scpdsi_from_mm` (use `compute_spi`, `compute_spei`, `compute_scpdsi`), DataFrames of several PETs
+  as input (call once per column), the argument `freq` of `compute_scpdsi`, `aet.jpl.fapar_from_ndvi`, and pyet's documentation pages.
+- **Tests:** two files inherited from pyet (`testfao56.py`, `testalternative.py`) were never run, because pytest did not find the names. They are, now;
+  five of their 24 tests failed for a pandas reason only (float of a Series) and pass after the fix.
+- **Bibliography:** the 32 entries that were downloaded from pyet's Zotero library at build time are now in `etkit_references.bib`.
+- Figures use plotly's template "none" throughout.
+
+## Comparing methods and data: importance and mutual information (2026-12-10)
+
+Notebook 14. `inspection.mutual_information`: nearest-neighbour estimate [kraskov_estimating_2004], conditional form [frenzel_partial_2007], given as
+100 (1 − exp(−2 MI)) [linfoot_informational_1957] after ranking. Days as in `analysis/et_controls.py`, minus the mean of the calendar month. Information about
+measured ET on even years (buckets calibrated on odd ones). Importance: gradient boosting on five data series, odd years against even years
+and the reverse, loss of R² when a series is shuffled.
+
+- **The stations are examples** (C. Jackisch): first the methods and data series are compared, as the mean of the stations; station features second.
+- 13 methods = 2.2 effectively independent ones (participation ratio of the rank correlations; stations 1.5–3.3). Stations agree on which
+  methods are alike with rank correlations of 0.39–0.96.
+- Information about measured ET, mean of the stations [%]: buckets 55–58, Priestley-Taylor 40, Brutsaert-Stricker 39, Granger-Gray 37, net radiation
+  37, soil water 32, Makkink 26, FAO-56 25, Penman 24, Turc 23, Haude 22, Hargreaves 22, McNaughton-Black 21, dry air 21, temperature 15, wind 12. Chance: 2–10
+  per station.
+- Soil water adds to FAO-56 on dry soil 28–51 %, on wet soil 4–18 %; to the bucket 9–30 % and 4–9 %.
+- Importance for measured ET (mean of SN-Dhr, FR-FBn, IT-Tor): net radiation 45, soil water 38 (29, 81 and 5; at FR-FBn it is rain), dry air 12, wind 3, temperature 1. At DE-Tha and
+  DE-RuS R² ≤ 0.1, not interpreted.
+- **Check:** uncorrected instead of energy-balance-corrected ET gives buckets 53–56, Priestley-Taylor 35, FAO-56 24, net radiation 33, soil water 33. The
+  correction scales ET to Rn − G, so it was the first suspect for the weight of radiation; it explains 4–5 points of it.

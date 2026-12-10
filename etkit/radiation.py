@@ -380,7 +380,7 @@ def makkink_knmi(tmean, rs, clip_zero=True):
     >>> pet_mak = makkink_knmi(tmean, rs)
 
     Notes
-    ----
+    -----
     This method is only applicable to the Netherlands (~sea level) due to some
     emperical values. Calculating the Makkink evaporation with the original
     formula is more suitable for general purposes. To obtain the same value as

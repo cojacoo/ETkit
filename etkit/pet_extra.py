@@ -19,7 +19,7 @@ TURC_WENDLING = {
 # Fitted (least squares) to DWD's operational Haude PET (AMBAV VPGH) at
 # Dresden-Klotzsche 1991-2010; validation 2011-2025: +2 % (KGE 0.95), Chemnitz
 # 2011-2025: +7 % (KGE 0.92). pyet's table (0.27-0.39) with this proxy gives
-# about 1.6x VPGH. TODO: compare with DVWK-M 238 (1996) / DWA-M 504.
+# about 1.6x VPGH. Not compared with DVWK-M 238 (1996) / DWA-M 504.
 HAUDE_F = (0.148, 0.167, 0.180, 0.268, 0.261, 0.240, 0.224, 0.223, 0.215, 0.183, 0.149, 0.136)
 
 

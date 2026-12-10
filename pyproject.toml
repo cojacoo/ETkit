@@ -1,75 +1,55 @@
 [build-system]
-requires = ["setuptools", "wheel"]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "ETkit"
 dynamic = ["version"]
-description = "ETkit - evapotranspiration, evaporation, transpiration and actual ET methods with a scikit-style API (fork of pyet)"
+description = "Evapotranspiration methods (potential, actual, partitioned) and drought indices with a scikit-style API; a fork of pyet"
 readme = "README.md"
 authors = [
-    {name = "Matevz Vremec", email = "matevz.vremec@uni-graz.at"},
-    {name = "Raoul Collenteur", email = "raoulcollenteur@gmail.com"}
+    {name = "Conrad Jackisch"},
+    {name = "Matevz Vremec (pyet)"},
+    {name = "Raoul Collenteur (pyet)"},
+    {name = "Steffen Birk (pyet)"},
 ]
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = [
     "numpy >= 1.24",
-    "xarray >= 2024.06",
     "pandas >= 2.1",
     "scipy",
+    "xarray >= 2024.06",
 ]
 classifiers = [
-    'Development Status :: 5 - Production/Stable',
-    'Intended Audience :: Science/Research',
-    'Intended Audience :: Other Audience',
-    'License :: OSI Approved :: MIT License',
-    'Programming Language :: Python :: 3 :: Only',
-    'Programming Language :: Python :: 3.10',
-    'Programming Language :: Python :: 3.11',
-    'Programming Language :: Python :: 3.12',
-    'Programming Language :: Python :: 3.13',
-    'Topic :: Scientific/Engineering :: Hydrology',
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering :: Hydrology",
 ]
 
 [project.urls]
-Upstream = "https://github.com/pyet-org/pyet"
-Tracker = "https://github.com/pyet-org/pyet/issues"
-Help = "https://github.com/pyet-org/pyet/discussions"
-homepage = "https://github.com/pyet-org/pyet"
-repository = "https://github.com/pyet-org/pyet"
-documentation = "https://pyet.readthedocs.io"
-
-[tool.setuptools.dynamic]
-version = { attr = "etkit.version.__version__" }
-
-[tool.black]
-line-length = 88
-
-[tool.isort]
-profile = "black"
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
+"pyet (upstream)" = "https://github.com/pyet-org/pyet"
 
 [project.optional-dependencies]
 ml = ["scikit-learn"]
 data = ["pyarrow"]
 meteostat = ["meteostat"]
-rtd = [
-    "sphinx-autodoc-typehints",
-    "ipython",
-    "ipykernel",
-    "pydata-sphinx-theme",
-    "sphinx>=7.0",
-    "sphinxcontrib-bibtex",
-    "matplotlib",
-    "myst-nb",
-    "numpydoc",
-    "sphinx-design",
-    "seaborn",
-    "netcdf4",
-    "scikit-learn",
-    "scipy",
-    "spotpy",
-    "openpyxl"
+test = ["pytest", "pyarrow", "scikit-learn"]
+examples = [
+    "ipywidgets", "jupyterlab", "netcdf4", "openpyxl",
+    "plotly", "pyarrow", "scikit-learn", "streamlit",
 ]
+docs = [
+    "sphinx>=7.0", "ipython", "myst-nb", "numpydoc", "pydata-sphinx-theme", "sphinxcontrib-bibtex",
+]
+
+[tool.setuptools.dynamic]
+version = { attr = "etkit.version.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["etkit*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

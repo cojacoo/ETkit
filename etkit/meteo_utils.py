@@ -302,7 +302,7 @@ def solar_declination(j):
     array_like of solar declination [rad].
 
     Notes
-    -------
+    -----
     Based on equations 24 in :cite:t:`allen_crop_1998`.
 
     """
@@ -378,7 +378,7 @@ def relative_distance(j):
     pandas.Series specifying relative distance between earth and sun.
 
     Notes
-    -------
+    -----
     Based on equations 23 in :cite:t:`allen_crop_1998`.
 
     """

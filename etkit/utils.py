@@ -16,7 +16,7 @@ def show_versions():
         f"Numpy version: {np_version}\n"
         f"Pandas version: {pd_version}\n"
         f"xarray version: {xr_version}\n"
-        f"Pyet version: {ps_version}"
+        f"ETkit version: {ps_version}"
     )
     return print(msg)
 
@@ -77,7 +77,7 @@ def check_lat(lat, shape=None):
         lat1 = lat.values
     if not (-1.6 < numpy.mean(lat1) < 1.6):
         raise Exception(
-            "Latitude must be provided in radians! Use etkit.deg_to_rad()"
+            "Latitude must be provided in radians! Use etkit.utils.deg_to_rad() "
             "to convert from degrees to radians."
         )
     return lat1

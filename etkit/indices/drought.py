@@ -1,37 +1,29 @@
 """Drought indices: scPDSI, SPI and SPEI.
 
-Ported from the course module ``et_drought.py``
-(Climate-Data-A-hands-on-python-course, C. Jackisch, 2025-11-07, commit 491d9c8).
-That code reimplements the algorithms of the ``climate_indices`` package
-without numba:
-
-- scPDSI (calibration rewritten): self-calibrating Palmer Drought Severity Index :cite:p:`wells_self-calibrating_2004`,
-  based on :cite:t:`palmer_meteorological_1965`.
+- scPDSI: self-calibrating Palmer Drought Severity Index :cite:p:`wells_self-calibrating_2004`, on Palmer's
+  monthly water balance :cite:p:`palmer_meteorological_1965`.
 - SPI: :cite:t:`mckee_relationship_1993`.
-- SPEI: :cite:t:`vicente-serrano_multiscalar_2010`, fitted with Pearson III
-  (L-moments, default), gamma, or the log-logistic distribution of the original SPEI.
+- SPEI: :cite:t:`vicente-serrano_multiscalar_2010`, fitted with Pearson III (L-moments, default), gamma, or the
+  log-logistic distribution of the original SPEI :cite:p:`begueria_standardized_2014`.
 
-Requires scipy.
+The first version came from the course "Climate Data: a hands-on Python course" (C. Jackisch, TU Bergakademie
+Freiberg), which followed the Python package ``climate_indices`` (J. Adams, BSD-3-Clause). Results are checked
+against the R package ``scPDSI``, see ``docs/science.md``.
 """
 
-import math
 import warnings
-from math import exp, lgamma, pi, sqrt
+from math import pi, sin, sqrt
 
 import numpy as np
-import scipy.special
-import scipy.stats
+import pandas as pd
+from scipy import special, stats
 
-_PDSI_MIN = -4.0
-_PDSI_MAX = 4.0
+_PDSI_MIN, _PDSI_MAX = -4.0, 4.0
 MM_TO_INCHES = 0.0393701
-
 
 
 def _check_monthly_totals(**series):
     """Warn when monthly input looks like mean rates [mm d-1] instead of monthly totals [mm]."""
-    import warnings
-    import pandas as pd
     for name, x in series.items():
         idx = getattr(x, "index", None)
         if not isinstance(idx, pd.DatetimeIndex) or len(idx) < 3:
@@ -41,23 +33,24 @@ def _check_monthly_totals(**series):
                           "Pass monthly TOTALS [mm] (or daily data, which is summed).", stacklevel=3)
 
 
-# ===========================================================================
-# Utility: reshape 1D monthly array to 2D (years x 12)
-# ===========================================================================
-
-def _reshape_to_2d(values, ncols=12):
-    """Reshape a 1-D array into 2-D (n_years x ncols), padding with NaN."""
-    values = np.asarray(values, dtype=np.float64).flatten()
-    remainder = values.shape[0] % ncols
-    if remainder > 0:
-        values = np.pad(values, (0, ncols - remainder),
-                        mode="constant", constant_values=np.nan)
-    return values.reshape(-1, ncols)
+def _monthly(x):
+    """Monthly totals on month starts; NaN where a month has no data."""
+    return pd.Series(x, dtype=float).resample("MS").sum(min_count=1)
 
 
-# ===========================================================================
-# Palmer: Water Balance
-# ===========================================================================
+def _fill_with_month_mean(x):
+    return x.fillna(x.groupby(x.index.month).transform("mean"))
+
+
+def _from_january(p, cal_start, cal_end):
+    """Record from its first January on, and the calibration years (default: all complete years)."""
+    jan, dec = p.index[p.index.month == 1], p.index[p.index.month == 12]
+    if len(jan) == 0 or len(dec) == 0 or dec[-1] < jan[0]:
+        raise ValueError("Need at least one full calendar year of data")
+    return p[jan[0]:], cal_start or jan[0].year, cal_end or dec[-1].year
+
+
+# --- Palmer: water balance, Z-index, spells ----------------------------------------------------------------
 
 def _water_balance(awc, pet, precip, evaporation="palmer", e2=None, u=9 * MM_TO_INCHES):
     """Two-layer water balance accounting (Palmer, 1965; Alley, 1984).
@@ -82,15 +75,13 @@ def _water_balance(awc, pet, precip, evaporation="palmer", e2=None, u=9 * MM_TO_
     ET(two_stage) ≤ ET(palmer) in every month for the same state. Rain within
     a dry month that restarts stage 1 is not resolved (a monthly model).
     """
-    pet = pet.flatten()
-    precip = precip.flatten()
     total_months = pet.shape[0]
     if evaporation not in ("palmer", "two_stage"):
         raise ValueError(f"evaporation must be 'palmer' or 'two_stage', not {evaporation!r}")
     if evaporation == "two_stage":
         if e2 is None:
             raise ValueError("two_stage needs the stage-2 rate e2, e.g. from etkit.partition.shokri_or")
-        e2 = np.broadcast_to(np.asarray(e2, dtype=np.float64).flatten(), (total_months,))
+        e2 = np.broadcast_to(np.asarray(e2, dtype=np.float64), (total_months,))
 
     ET = np.zeros(total_months)
     PR = np.zeros(total_months)
@@ -181,117 +172,56 @@ def _water_balance(awc, pet, precip, evaporation="palmer", e2=None, u=9 * MM_TO_
     return ET, PR, R, RO, PRO, L, PL
 
 
-# ===========================================================================
-# Palmer: CAFEC coefficients
-# ===========================================================================
+def _z_index(P, PET, ET, PR, R, RO, PRO, L, PL, start_year, cal_start, cal_end):
+    """Palmer's moisture anomaly index Z of monthly series that start in January of ``start_year``."""
+    month = np.arange(len(P)) % 12
+    cal = slice((cal_start - start_year) * 12, (cal_end - start_year + 1) * 12)
 
-def _cafec_coeff(actual, potential):
-    if potential == 0:
-        return 1.0 if actual == 0 else 0.0
-    return actual / potential
+    def mean(x):
+        return np.array([x[cal][month[cal] == m].mean() for m in range(12)])
 
+    def coefficient(actual, potential):
+        a, p = mean(actual), mean(potential)
+        return np.where(p == 0, np.where(a == 0, 1.0, 0.0), a / np.where(p == 0, 1, p))[month]
 
-def _cafec_coefficients(PET, ET, PR, R, RO, PRO, L, PL,
-                        data_start_year, cal_start_year, cal_end_year):
-    arrays = [PET, ET, PR, R, PRO, RO, PL, L]
-    arrays_2d = [_reshape_to_2d(a) for a in arrays]
-
-    idx_start = cal_start_year - data_start_year
-    idx_end = cal_end_year - data_start_year + 1
-    cal = [a[idx_start:idx_end, :] for a in arrays_2d]
-
-    with np.errstate(invalid='ignore'):
-        PET_bar = np.nanmean(cal[0], axis=0)
-        ET_bar = np.nanmean(cal[1], axis=0)
-        PR_bar = np.nanmean(cal[2], axis=0)
-        R_bar = np.nanmean(cal[3], axis=0)
-        PRO_bar = np.nanmean(cal[4], axis=0)
-        RO_bar = np.nanmean(cal[5], axis=0)
-        PL_bar = np.nanmean(cal[6], axis=0)
-        L_bar = np.nanmean(cal[7], axis=0)
-
-    alpha = np.array([_cafec_coeff(ET_bar[i], PET_bar[i]) for i in range(12)])
-    beta = np.array([_cafec_coeff(R_bar[i], PR_bar[i]) for i in range(12)])
-    gamma = np.array([_cafec_coeff(RO_bar[i], PRO_bar[i]) for i in range(12)])
-    delta = np.array([_cafec_coeff(L_bar[i], PL_bar[i]) for i in range(12)])
-
-    return alpha, beta, gamma, delta
+    d = P - (coefficient(ET, PET) * PET + coefficient(R, PR) * PR + coefficient(RO, PRO) * PRO
+             - coefficient(L, PL) * PL)
+    D = mean(np.abs(d))
+    K = 1.5 * np.log10(((mean(PET) + mean(R) + mean(RO)) / (mean(P) + mean(L)) + 2.8) / D) + 0.5
+    return (17.67 * K / (D * K).sum())[month] * d
 
 
-# ===========================================================================
-# Palmer: Z-Index
-# ===========================================================================
-
-def _z_index(P, PET, ET, PR, R, RO, PRO, L, PL,
-             data_start_year, cal_start_year, cal_end_year):
-    alpha, beta, gamma, delta = _cafec_coefficients(
-        PET, ET, PR, R, RO, PRO, L, PL,
-        data_start_year, cal_start_year, cal_end_year)
-
-    P2 = _reshape_to_2d(P)
-    PET2 = _reshape_to_2d(PET)
-    PR2 = _reshape_to_2d(PR)
-    PRO2 = _reshape_to_2d(PRO)
-    PL2 = _reshape_to_2d(PL)
-    R2 = _reshape_to_2d(R)
-    RO2 = _reshape_to_2d(RO)
-    L2 = _reshape_to_2d(L)
-
-    cal_years = cal_end_year - cal_start_year + 1
-    idx_s = cal_start_year - data_start_year
-    idx_e = cal_end_year - data_start_year + 1
-
-    P_cal = P2[idx_s:idx_e, :]
-    PET_cal = PET2[idx_s:idx_e, :]
-    PR_cal = PR2[idx_s:idx_e, :]
-    PRO_cal = PRO2[idx_s:idx_e, :]
-    PL_cal = PL2[idx_s:idx_e, :]
-    R_cal = R2[idx_s:idx_e, :]
-    RO_cal = RO2[idx_s:idx_e, :]
-    L_cal = L2[idx_s:idx_e, :]
-
-    d_hat = np.empty((cal_years, 12))
-    for yr in range(cal_years):
-        for m in range(12):
-            cafec_hat = (alpha[m] * PET_cal[yr, m]
-                         + beta[m] * PR_cal[yr, m]
-                         + gamma[m] * PRO_cal[yr, m]
-                         - delta[m] * PL_cal[yr, m])
-            d_hat[yr, m] = P_cal[yr, m] - cafec_hat
-
-    P_bar = np.nanmean(P_cal, axis=0)
-    PET_bar = np.nanmean(PET_cal, axis=0)
-    R_bar = np.nanmean(R_cal, axis=0)
-    L_bar = np.nanmean(L_cal, axis=0)
-    RO_bar = np.nanmean(RO_cal, axis=0)
-
-    D_hat = np.nanmean(np.abs(d_hat), axis=0)
-    K = np.empty(12)
-    z_hat_sum = 0.0
-    K_hat = np.empty(12)
-    for m in range(12):
-        T_hat = (PET_bar[m] + R_bar[m] + RO_bar[m]) / (P_bar[m] + L_bar[m])
-        K_hat[m] = 1.5 * math.log10((T_hat + 2.8) / D_hat[m]) + 0.50
-        z_hat_sum += D_hat[m] * K_hat[m]
-    for m in range(12):
-        K[m] = (17.67 * K_hat[m]) / z_hat_sum
-
-    n_years = P2.shape[0]
-    z = np.empty((n_years, 12))
-    for yr in range(n_years):
-        for m in range(12):
-            cafec = (alpha[m] * PET2[yr, m]
-                     + beta[m] * PR2[yr, m]
-                     + gamma[m] * PRO2[yr, m]
-                     - delta[m] * PL2[yr, m])
-            z[yr, m] = K[m] * (P2[yr, m] - cafec)
-
-    return z.flatten()
+_PALMER_MB = (0.309, 2.691)          # (m, b) that give Palmer's own duration factors 0.897 and 1/3
 
 
-# ===========================================================================
-# Palmer: PDSI from Z-Index (state machine)
-# ===========================================================================
+def _duration_factors(z, wet):
+    """Duration factors (m, b) of a wet or dry spell (Wells et al. 2004): X_t = b/(m+b) X_(t-1) + Z_t/(m+b).
+
+    Line through the most extreme sums of the Z-index over 3 to 48 months, scaled to an index of 4. Wet
+    extremes more than 25 % above the 98th percentile are left out; the longest spans are dropped until
+    the points lie on a line (r >= 0.85)."""
+    sign = 1 if wet else -1
+    months = np.array([n for n in (3, 6, 9, 12, 18, 24, 30, 36, 42, 48) if n <= len(z)])
+
+    def extreme(x):
+        if not wet:
+            return x.min()
+        x = np.sort(x)
+        return x[(x > 0) & (x / x[int(len(x) * 0.98)] < 1.25)].max(initial=0)
+
+    sums = np.array([extreme(np.convolve(z, np.ones(n), "valid")) for n in months])
+    n = len(months)
+    while n > 4 and not sign * np.corrcoef(months[:n], sums[:n])[0, 1] >= 0.85:
+        n -= 1
+    slope = np.polyfit(months[:n], sums[:n], 1)[0]
+    intercept = sign * np.max(sign * (sums[:n] - slope * months[:n]))
+    m, b = slope / (sign * _PDSI_MAX), intercept / (sign * _PDSI_MAX)
+    if not (m >= 0 and b > 0):
+        warnings.warn(f"scPDSI: no plausible duration factors for {'wet' if wet else 'dry'} spells (record too "
+                      "short?); Palmer's fixed ones are used.", stacklevel=2)
+        return _PALMER_MB
+    return m, b
+
 
 def _pmdi(probability, X1, X2, X3):
     if X3 == 0:
@@ -303,306 +233,6 @@ def _pmdi(probability, X1, X2, X3):
         else:
             return (1.0 - PRO) * X3 + PRO * X2
     return X3
-
-
-def _find_previous_nonzero(backtrack, k_index):
-    for c in range(k_index - 1, 0, -1):
-        if backtrack[c] != 0:
-            return c + 1
-    return 0
-
-
-def _assign_X_backtracking(X, BT, PX1, PX2, k, prev_nz):
-    for i in range(k - 1, prev_nz - 1, -1):
-        BT[i] = BT[i + 1]
-        if BT[i] == 2:
-            if PX2[i] == 0:
-                X[i] = PX1[i]
-                BT[i] = 1
-            else:
-                X[i] = PX2[i]
-        elif BT[i] == 1:
-            if PX1[i] == 0:
-                X[i] = PX2[i]
-                BT[i] = 2
-            else:
-                X[i] = PX1[i]
-
-
-def _backtrack(k, PPe, PX1, PX2, PX3, X, BT):
-    r = 0
-    for c in range(k, 0, -1):
-        if PPe[c] == 0:
-            r = c
-            break
-    for count in range(k, r, -1):
-        if (PPe[count] == 100) and (abs(PX3[count]) > 1):
-            X[count] = PX3[count]
-            if PX3[count] < 0:
-                BT[count - 1] = 2
-            else:
-                BT[count - 1] = 1
-        elif BT[count] == 2:
-            if PX2[count] == 0:
-                X[count] = PX1[count]
-                BT[count] = 1
-                BT[count - 1] = 1
-            else:
-                X[count] = PX2[count]
-                BT[count - 1] = 2
-        elif BT[count] == 1:
-            if PX1[count] == 0:
-                X[count] = PX2[count]
-                BT[count] = 2
-                BT[count - 1] = 2
-            else:
-                X[count] = PX1[count]
-                BT[count - 1] = 1
-    return X, BT
-
-
-def _compute_X(Z, k, PPe, X1, X2, PX1, PX2, PX3, X, BT):
-    PX1[k] = max(0.0, 0.897 * X1 + (Z[k] / 3))
-    PX2[k] = min(0.0, 0.897 * X2 + (Z[k] / 3))
-    if (PX1[k] >= 1) and (PX3[k] == 0):
-        X[k] = PX1[k]
-        PX3[k] = PX1[k]
-        PX1[k] = 0
-        BT[k] = 1
-        X, BT = _backtrack(k, PPe, PX1, PX2, PX3, X, BT)
-    elif (PX2[k] <= -1) and (PX3[k] == 0):
-        X[k] = PX2[k]
-        PX3[k] = PX2[k]
-        PX2[k] = 0
-        BT[k] = 2
-        X, BT = _backtrack(k, PPe, PX1, PX2, PX3, X, BT)
-    elif PX3[k] == 0:
-        if PX1[k] == 0:
-            X[k] = PX2[k]
-            BT[k] = 2
-            X, BT = _backtrack(k, PPe, PX1, PX2, PX3, X, BT)
-        elif PX2[k] == 0:
-            X[k] = PX1[k]
-            BT[k] = 1
-            X, BT = _backtrack(k, PPe, PX1, PX2, PX3, X, BT)
-    else:
-        X[k] = PX3[k]
-    return PX1, PX2, PX3, X, BT
-
-
-def _between_0s(k, Z, X3, PX1, PX2, PX3, PPe, BT, X):
-    PV = 0
-    PX1[k] = 0
-    PX2[k] = 0
-    PPe[k] = 0
-    PX3[k] = 0.897 * X3 + (Z[k] / 3)
-    X[k] = PX3[k]
-    BT[k] = 3
-    r = 0
-    for count1 in range(k, 0, -1):
-        if PPe[count1] == 0:
-            r = count1
-            break
-    for count in range(k, r - 1, -1):
-        if BT[count] == 3:
-            X[count] = PX3[count]
-            if count != r:
-                BT[count - 1] = 3
-    return PV, PX1, PX2, PX3, PPe, X, BT
-
-
-def _dry_spell_abatement(k, Z, V, Pe, PPe, PX1, PX2, PX3, X1, X2, X3, X, BT):
-    Uw = Z[k] + 0.15
-    PV = Uw + max(V, 0)
-    if PV <= 0:
-        PV, PX1, PX2, PX3, PPe, X, BT = _between_0s(k, Z, X3, PX1, PX2, PX3, PPe, BT, X)
-    else:
-        Ze = (-2.691 * X3) - 1.5
-        Q = Ze if Pe == 100 else Ze + V
-        PPe[k] = (PV / Q) * 100
-        if PPe[k] >= 100:
-            PPe[k] = 100
-            PX3[k] = 0
-        else:
-            PX3[k] = 0.897 * X3 + (Z[k] / 3)
-        PX1, PX2, PX3, X, BT = _compute_X(Z, k, PPe, X1, X2, PX1, PX2, PX3, X, BT)
-    return PV, PPe, PX1, PX2, PX3, X, BT
-
-
-def _wet_spell_abatement(k, Z, V, Pe, PPe, PX1, PX2, PX3, X1, X2, X3, X, BT):
-    Ud = Z[k] - 0.15
-    PV = Ud + min(V, 0)
-    if PV >= 0:
-        PV, PX1, PX2, PX3, PPe, X, BT = _between_0s(k, Z, X3, PX1, PX2, PX3, PPe, BT, X)
-    else:
-        Ze = -2.691 * X3 + 1.5
-        Q = Ze if Pe == 100 else Ze + V
-        PPe[k] = (PV / Q) * 100
-        if PPe[k] >= 100:
-            PPe[k] = 100
-            PX3[k] = 0
-        else:
-            PX3[k] = 0.897 * X3 + (Z[k] / 3)
-        PX1, PX2, PX3, X, BT = _compute_X(Z, k, PPe, X1, X2, PX1, PX2, PX3, X, BT)
-    return PV, PPe, PX1, PX2, PX3, X, BT
-
-
-def _assign_X(k, n_months, BT, PX1, PX2, PX3, X):
-    if k > 0:
-        if (PX3[k - 1] == 0) and (BT[k - 1] == 0):
-            prev_nz = _find_previous_nonzero(BT, k)
-            _assign_X_backtracking(X, BT, PX1, PX2, k, prev_nz)
-    if (k == (n_months - 1)) and (PX3[k] == 0) and (X[k] == 0):
-        if abs(PX1[k]) > abs(PX2[k]):
-            X[k] = PX1[k]
-        else:
-            X[k] = PX2[k]
-
-
-def _pdsi_from_zindex(Z):
-    n = Z.shape[0]
-    V = 0.0
-    Pe = 0.0
-    X1 = 0.0
-    X2 = 0.0
-    X3 = 0.0
-
-    BT = np.zeros(n, dtype=np.int8)
-    PX1 = np.zeros(n)
-    PX2 = np.zeros(n)
-    PX3 = np.zeros(n)
-    PPe = np.zeros(n)
-    X = np.zeros(n)
-    PMDI = np.zeros(n)
-
-    for k in range(n):
-        if (Pe == 100) or (Pe == 0):
-            if abs(X3) <= 0.5:
-                PV = 0
-                PPe[k] = 0
-                PX3[k] = 0
-                PX1, PX2, PX3, X, BT = _compute_X(Z, k, PPe, X1, X2, PX1, PX2, PX3, X, BT)
-            elif X3 > 0.5:
-                if Z[k] >= 0.15:
-                    PV, PX1, PX2, PX3, PPe, X, BT = \
-                        _between_0s(k, Z, X3, PX1, PX2, PX3, PPe, BT, X)
-                else:
-                    PV, PPe, PX1, PX2, PX3, X, BT = \
-                        _wet_spell_abatement(k, Z, V, Pe, PPe, PX1, PX2, PX3, X1, X2, X3, X, BT)
-            elif X3 < -0.5:
-                if Z[k] <= -0.15:
-                    PV, PX1, PX2, PX3, PPe, X, BT = \
-                        _between_0s(k, Z, X3, PX1, PX2, PX3, PPe, BT, X)
-                else:
-                    PV, PPe, PX1, PX2, PX3, X, BT = \
-                        _dry_spell_abatement(k, Z, V, Pe, PPe, PX1, PX2, PX3, X1, X2, X3, X, BT)
-        else:
-            if X3 > 0:
-                PV, PPe, PX1, PX2, PX3, X, BT = \
-                    _wet_spell_abatement(k, Z, V, Pe, PPe, PX1, PX2, PX3, X1, X2, X3, X, BT)
-            else:
-                PV, PPe, PX1, PX2, PX3, X, BT = \
-                    _dry_spell_abatement(k, Z, V, Pe, PPe, PX1, PX2, PX3, X1, X2, X3, X, BT)
-
-        PMDI[k] = _pmdi(Pe, X1, X2, X3)
-        V = PV
-        Pe = PPe[k]
-        X1 = PX1[k]
-        X2 = PX2[k]
-        X3 = PX3[k]
-        PMDI[k] = _pmdi(Pe, X1, X2, X3)
-        _assign_X(k, n, BT, PX1, PX2, PX3, X)
-
-    PDSI = X
-    PHDI = np.where(PX3 == 0, X, PX3)
-    return PDSI, PHDI, PMDI
-
-
-# ===========================================================================
-# Self-calibration (Wells et al., 2004)
-# ===========================================================================
-
-def _highest_reasonable_value(summed_values):
-    reasonable_pct_idx = int(len(summed_values) * 0.98)
-    sv = sorted(summed_values)
-    sum_at_pct = sv[min(reasonable_pct_idx, len(sv) - 1)]
-    highest = 0.0
-    for val in reversed(sv):
-        if val > 0:
-            if (val / sum_at_pct) < 1.25:
-                if val > highest:
-                    highest = val
-    return highest
-
-
-def _least_squares(x, y, n, wet_or_dry):
-    correlation = 0.0
-    c_tol = 0.85
-    max_diff = 0.0
-    max_i = 0
-    max_value = 0.0
-
-    sumX = sumY = sumX2 = sumY2 = sumXY = 0.0
-    for i in range(n):
-        sumX += x[i]
-        sumY += y[i]
-        sumX2 += x[i] * x[i]
-        sumY2 += y[i] * y[i]
-        sumXY += x[i] * y[i]
-
-    SSX = sumX2 - (sumX * sumX) / n
-    SSY = sumY2 - (sumY * sumY) / n
-    SSXY = sumXY - (sumX * sumY) / n
-    if (SSX > 0) and (SSY > 0):
-        correlation = SSXY / (math.sqrt(SSX) * math.sqrt(SSY))
-
-    i = n - 1
-    sign = 1 if wet_or_dry == "WET" else -1
-
-    while ((sign * correlation) < c_tol) and (i > 3):
-        this_x = x[i]
-        this_y = y[i]
-        sumX -= this_x
-        sumY -= this_y
-        sumX2 -= this_x * this_x
-        sumY2 -= this_y * this_y
-        sumXY -= this_x * this_y
-        SSX = sumX2 - (sumX * sumX) / i
-        SSY = sumY2 - (sumY * sumY) / i
-        SSXY = sumXY - (sumX * sumY) / i
-        if (SSX > 0) and (SSY > 0):
-            correlation = SSXY / (math.sqrt(SSX) * math.sqrt(SSY))
-        i -= 1
-
-    slope = SSXY / SSX if SSX != 0 else 0.0
-    for j in range(i + 1):
-        if (sign * (y[j] - slope * x[j])) > (sign * max_diff):
-            max_diff = y[j] - slope * x[j]
-            max_i = j
-            max_value = y[j]
-
-    intercept = max_value - slope * x[max_i]
-    return slope, intercept
-
-
-_PALMER_MB = (0.309, 2.691)          # (m, b) that give Palmer's own duration factors 0.897 and 1/3
-
-
-def _duration_factors(z, wet):
-    """Duration factors (m, b) of a wet or dry spell (Wells et al. 2004): X_t = b/(m+b) X_(t-1) + Z_t/(m+b).
-
-    Line through the most extreme sums of the Z-index over 3 to 48 months, scaled to an index of 4."""
-    z = z[~np.isnan(z)]
-    months = [n for n in (3, 6, 9, 12, 18, 24, 30, 36, 42, 48) if n <= len(z)]
-    sums = [np.convolve(z, np.ones(n), "valid") for n in months]
-    extreme = [_highest_reasonable_value(list(x)) if wet else x.min() for x in sums]
-    slope, intercept = _least_squares(months, extreme, len(months), "WET" if wet else "DRY")
-    m, b = (v / (_PDSI_MAX if wet else _PDSI_MIN) for v in (slope, intercept))
-    if not (m >= 0 and b > 0):
-        warnings.warn(f"scPDSI: no plausible duration factors for {'wet' if wet else 'dry'} spells (record too "
-                      "short?); Palmer's fixed ones are used.", stacklevel=2)
-        return _PALMER_MB
-    return m, b
 
 
 def _spells(z, wet, dry):
@@ -670,95 +300,8 @@ def _self_calibrate(z, cal_start_year, cal_end_year, input_start_year):
     return (*_spells(z, wet, dry), z)
 
 
-# ===========================================================================
-# Public API: scPDSI
-# ===========================================================================
-
-def scpdsi(precip_time_series, pet_time_series, awc,
-           data_start_year, calibration_start_year, calibration_end_year,
-           evaporation="palmer", e2=None, u=9 * MM_TO_INCHES):
-    """
-    Compute scPDSI and related indices. All inputs in **inches**.
-
-    ``evaporation``, ``e2`` [inches per month] and ``u`` [inches]: surface-layer
-    evaporation scheme of the water balance, see :func:`_water_balance`.
-
-    :param precip_time_series: 1-D monthly precipitation [inches]
-    :param pet_time_series: 1-D monthly PET [inches]
-    :param awc: available water capacity [inches]
-    :param data_start_year: first year of input data
-    :param calibration_start_year: start of calibration period
-    :param calibration_end_year: end of calibration period
-    :return: (scpdsi, pdsi, phdi, pmdi, zindex) -- five 1-D numpy arrays
-    """
-    precip_time_series = np.asarray(precip_time_series, dtype=np.float64)
-    pet_time_series = np.asarray(pet_time_series, dtype=np.float64)
-
-    if np.all(np.isnan(precip_time_series)):
-        empty = precip_time_series.copy()
-        return empty, empty, empty, empty, empty
-
-    if precip_time_series.size != pet_time_series.size:
-        raise ValueError("Precipitation and PET arrays must have the same size")
-
-    if isinstance(awc, np.ndarray) and awc.size >= 1:
-        awc = float(awc.flat[0])
-
-    ET, PR, R, RO, PRO, L, PL = _water_balance(awc, pet_time_series, precip_time_series,
-                                                evaporation, e2, u)
-
-    original_length = precip_time_series.size
-    pad_months = (12 - (precip_time_series.size % 12)) % 12
-    if pad_months > 0:
-        pad = lambda a: np.pad(a, (0, pad_months), constant_values=np.nan)
-        precip_time_series = pad(precip_time_series)
-        pet_time_series = pad(pet_time_series)
-        ET = pad(ET)
-        PR = pad(PR)
-        R = pad(R)
-        RO = pad(RO)
-        PRO = pad(PRO)
-        L = pad(L)
-        PL = pad(PL)
-
-    zindex = _z_index(precip_time_series, pet_time_series,
-                      ET, PR, R, RO, PRO, L, PL,
-                      data_start_year, calibration_start_year, calibration_end_year)
-
-    if pad_months > 0:
-        zindex = zindex[:original_length]
-
-    final_pdsi, _, _ = _pdsi_from_zindex(zindex)
-
-    sc_pdsi_final, phdi, pmdi, zindex_adj = _self_calibrate(
-        zindex, calibration_start_year, calibration_end_year, data_start_year)
-
-    return sc_pdsi_final, final_pdsi, phdi, pmdi, zindex_adj
-
-
-def scpdsi_from_mm(precip_mm, pet_mm, awc_mm,
-                   data_start_year, calibration_start_year, calibration_end_year,
-                   evaporation="palmer", e2_mm=None, u_mm=9.0):
-    """Convenience wrapper: compute scPDSI from data in millimeters
-    (``e2_mm``: stage-2 evaporation [mm per month], ``u_mm``: stage-1 capacity [mm])."""
-    return scpdsi(
-        np.asarray(precip_mm) * MM_TO_INCHES,
-        np.asarray(pet_mm) * MM_TO_INCHES,
-        awc_mm * MM_TO_INCHES,
-        data_start_year,
-        calibration_start_year,
-        calibration_end_year,
-        evaporation,
-        None if e2_mm is None else np.asarray(e2_mm, dtype=np.float64) * MM_TO_INCHES,
-        u_mm * MM_TO_INCHES,
-    )
-
-
 def _monthly_e2(e2, index):
     """Stage-2 rate [mm/d, number or Series] -> mm per month on ``index`` (month starts)."""
-    import pandas as pd
-    if e2 is None:
-        return None
     if isinstance(e2, pd.Series):
         months = index.to_period("M")
         e2 = e2.groupby(e2.index.to_period("M")).mean().reindex(months)
@@ -776,758 +319,46 @@ def _bridge_gaps(p):
     if gap.any():
         warnings.warn(f"{int(gap.sum())} month(s) without precipitation: taken as average for the soil-water state, "
                       "NaN in the result. The following months (up to about a year) are less certain.", stacklevel=3)
-    return p.fillna(p.groupby(p.index.month).transform("mean")), gap
+    return _fill_with_month_mean(p), gap
 
 
-def compute_scpdsi(prcp, pet, awc_mm=100, freq='MS',
-                   calibration_start_year=None,
-                   calibration_end_year=None,
+def compute_scpdsi(prcp, pet, awc_mm=100, calibration_start_year=None, calibration_end_year=None,
                    evaporation="palmer", e2=None, u_mm=9.0):
-    """
-    Compute scPDSI from precipitation and PET pandas Series or DataFrame.
+    """Self-calibrating PDSI after :cite:t:`wells_self-calibrating_2004`, from daily or monthly data.
 
-    Supports ensemble computation: if pet is a DataFrame, each column is
-    treated as a separate ET method and scPDSI is computed for each,
-    returning ensemble statistics.
+    Duration factors and the range of ``scpdsi``, ``phdi``, ``pmdi`` and ``zindex`` come from the record;
+    ``pdsi`` has Palmer's fixed factors. The last months are provisional: a value can change until it is
+    clear which spell it belongs to.
 
-    :param prcp: pandas Series of precipitation [mm] with DatetimeIndex.
-    :param pet: pandas Series or DataFrame of PET/ETo [mm].
-        Series -> single scPDSI computation.
-        DataFrame -> one scPDSI per column + ensemble statistics.
-    :param awc_mm: Available water capacity [mm]. Default 100.
-    :param freq: Resampling frequency. Default 'MS'.
-    :param calibration_start_year: Start of calibration. Default: auto.
-    :param calibration_end_year: End of calibration. Default: auto.
-    :param evaporation: 'palmer' (default) or 'two_stage' surface-layer
-        evaporation, see :func:`palmer_water_balance`.
-    :param e2: stage-2 evaporation rate [mm/d] for 'two_stage': a number or a
-        daily/monthly Series, e.g. ``etkit.partition.shokri_or(tmean, rh)``.
-    :param u_mm: stage-1 capacity [mm]. Default 9 (Ritchie 1972).
-    Months without precipitation are NaN in the result (see :func:`palmer_water_balance`).
+    Parameters
+    ----------
+    prcp, pet: pandas.Series
+        Precipitation and reference ET [mm], daily or monthly totals. Months without precipitation are NaN
+        in the result (see :func:`palmer_water_balance`).
+    awc_mm: float
+        Available water capacity [mm].
+    calibration_start_year, calibration_end_year: int, optional
+        Default: all complete years.
+    evaporation, e2, u_mm:
+        Evaporation of the surface layer, see :func:`palmer_water_balance`.
 
-    ``scpdsi``, ``phdi``, ``pmdi`` and ``zindex`` are self-calibrated after Wells et al. (2004): duration
-    factors and the range of the index come from the record. ``pdsi`` has Palmer's fixed factors. The
-    last months are provisional: an index value can change until it is clear which spell it belongs to.
-
-    :return: pandas DataFrame.
-        Single method: columns scpdsi, pdsi, phdi, pmdi, zindex
-        Ensemble: columns scpdsi_<method>, pdsi_<method>, ... for each,
-            plus scpdsi_mean, scpdsi_std, scpdsi_min, scpdsi_max
+    Returns
+    -------
+    pandas.DataFrame with scpdsi, pdsi, phdi, pmdi and zindex per month.
     """
     _check_monthly_totals(prcp=prcp, pet=pet)
-    import pandas as pd
-
-    prcp = pd.Series(prcp, dtype=float).copy()
-
-    # Check if pet is a DataFrame (ensemble mode)
-    if isinstance(pet, pd.DataFrame):
-        return _compute_scpdsi_ensemble(prcp, pet, awc_mm, freq,
-                                        calibration_start_year,
-                                        calibration_end_year,
-                                        evaporation, e2, u_mm)
-
-    # Single-method mode (backward compatible)
-    pet = pd.Series(pet, dtype=float).copy()
-
-    prcp_m = prcp.resample(freq).sum()
-    pet_m = pet.resample(freq).sum()
-
-    prcp_count = prcp.resample(freq).count()
-    pet_count = pet.resample(freq).count()
-    prcp_m[prcp_count == 0] = np.nan
-    pet_m[pet_count == 0] = np.nan
-
-    first_jan = prcp_m.index[prcp_m.index.month == 1]
-    last_dec = prcp_m.index[prcp_m.index.month == 12]
-    if len(first_jan) == 0 or len(last_dec) == 0:
-        raise ValueError("Need at least one full calendar year of data")
-    start = first_jan[0]
-    # keep the months after the last December, calibrate on complete years only
-    prcp_m = prcp_m[start:].reindex(pd.date_range(start, prcp_m.index[-1], freq="MS"))
-    pet_m = pet_m.reindex(prcp_m.index)
-
-    prcp_m, gap = _bridge_gaps(prcp_m)
-    pet_m = pet_m.fillna(pet_m.groupby(pet_m.index.month).transform('mean'))
-
-    data_start_year = start.year
-    data_end_year = last_dec[-1].year
-    if calibration_start_year is None:
-        calibration_start_year = data_start_year
-    if calibration_end_year is None:
-        calibration_end_year = data_end_year
-
-    sc, pdsi_v, phdi, pmdi, zindex = scpdsi_from_mm(
-        prcp_m.values, pet_m.values, awc_mm,
-        data_start_year, calibration_start_year, calibration_end_year,
-        evaporation, _monthly_e2(e2, prcp_m.index), u_mm
-    )
-
-    return pd.DataFrame({
-        'scpdsi': sc, 'pdsi': pdsi_v, 'phdi': phdi,
-        'pmdi': pmdi, 'zindex': zindex
-    }, index=prcp_m.index).mask(gap)
-
-
-def _compute_scpdsi_ensemble(prcp, pet_df, awc_mm, freq,
-                             calibration_start_year, calibration_end_year,
-                             evaporation="palmer", e2=None, u_mm=9.0):
-    """Compute scPDSI for each ET column in pet_df and return ensemble."""
-    import pandas as pd
-
-    frames = {}
-    for col in pet_df.columns:
-        result = compute_scpdsi(prcp, pet_df[col], awc_mm=awc_mm, freq=freq,
-                                calibration_start_year=calibration_start_year,
-                                calibration_end_year=calibration_end_year,
-                                evaporation=evaporation, e2=e2, u_mm=u_mm)
-        # Extract short suffix from column name
-        suffix = col.replace('ETo_', '').replace('ETo', '')
-        if not suffix:
-            suffix = col
-        renamed = result.rename(columns={c: f"{c}_{suffix}" for c in result.columns})
-        frames[suffix] = renamed
-
-    combined = pd.concat(frames.values(), axis=1)
-
-    # Ensemble statistics across scpdsi columns
-    sc_cols = [c for c in combined.columns if c.startswith('scpdsi_')]
-    if len(sc_cols) > 1:
-        combined['scpdsi_mean'] = combined[sc_cols].mean(axis=1)
-        combined['scpdsi_std'] = combined[sc_cols].std(axis=1)
-        combined['scpdsi_min'] = combined[sc_cols].min(axis=1)
-        combined['scpdsi_max'] = combined[sc_cols].max(axis=1)
-
-    return combined
-
-
-# ===========================================================================
-# SPI / SPEI  (Standardized Precipitation Index & Standardized
-#              Precipitation-Evapotranspiration Index)
-# ===========================================================================
-# Self-contained reimplementation of the algorithms found in the
-# ``climate_indices`` package (McKee et al. 1993; Vicente-Serrano et al. 2010)
-# without requiring numba or the climate_indices dependency.
-#
-# Only ``scipy.stats`` is needed (gamma, pearson3, norm distributions).
-# ===========================================================================
-
-
-_SPI_VALID_MIN = -3.09
-_SPI_VALID_MAX = 3.09
-
-
-# ---------------------------------------------------------------------------
-# Helper: sliding-sum at a given time-scale
-# ---------------------------------------------------------------------------
-
-def _sum_to_scale(values, scale):
-    """Compute a sliding sum over *scale* consecutive elements.
-
-    The first ``(scale - 1)`` elements are set to NaN because a full
-    window is not yet available.  Mirrors ``climate_indices.compute.sum_to_scale``.
-
-    Parameters
-    ----------
-    values : 1-D array-like
-    scale  : int  (e.g. 3 for SPI-3)
-
-    Returns
-    -------
-    numpy.ndarray of same length as *values*.
-    """
-    values = np.asarray(values, dtype=float)
-    if scale == 1:
-        return values.copy()
-    sliding = np.convolve(values, np.ones(scale), mode='valid')
-    return np.concatenate([np.full(scale - 1, np.nan), sliding])
-
-
-# ---------------------------------------------------------------------------
-# Helper: sample L-moments estimation  (Hosking 1996)
-# ---------------------------------------------------------------------------
-
-def _estimate_lmoments(values):
-    """Estimate the first three sample L-moments.
-
-    Reimplementation of ``climate_indices.lmoments._estimate_lmoments``.
-
-    Parameters
-    ----------
-    values : 1-D array of floats (NaNs are stripped internally)
-
-    Returns
-    -------
-    numpy.ndarray of shape (3,) — [lambda-1, lambda-2, tau-3]
-
-    Raises
-    ------
-    ValueError
-        If fewer than 4 non-NaN values are available.
-    """
-    vals = np.sort(values[~np.isnan(values)])
-    n = len(vals)
-    if n < 4:
-        raise ValueError("Need >= 4 non-NaN values for L-moments estimation")
-
-    sums = np.zeros(3)
-    for i in range(1, n + 1):
-        z = float(i)
-        term = vals[i - 1]
-        sums[0] += term
-        for j in range(1, 3):
-            z -= 1.0
-            term *= z
-            sums[j] += term
-
-    y = float(n)
-    z = float(n)
-    sums[0] /= z
-    for j in range(1, 3):
-        y -= 1.0
-        z *= y
-        sums[j] /= z
-
-    k = 3
-    p0 = -1.0
-    for _ in range(2):
-        ak = float(k)
-        p0 = -p0
-        p = p0
-        temp = p * sums[0]
-        for i in range(1, k):
-            ai = float(i)
-            p = -p * (ak + ai - 1.0) * (ak - ai) / (ai * ai)
-            temp += p * sums[i]
-        sums[k - 1] = temp
-        k -= 1
-
-    lmom = np.zeros(3)
-    if sums[1] != 0:
-        lmom[0] = sums[0]
-        lmom[1] = sums[1]
-        lmom[2] = sums[2] / sums[1]
-    return lmom
-
-
-# ---------------------------------------------------------------------------
-# Helper: Pearson Type III parameters from L-moments
-# ---------------------------------------------------------------------------
-
-def _pearson3_params_from_lmoments(lmom):
-    """Estimate Pearson Type III (loc, scale, skew) from L-moments.
-
-    Reimplementation of ``climate_indices.lmoments._estimate_pearson3_parameters``.
-
-    Parameters
-    ----------
-    lmom : array-like of length 3 — [lambda-1, lambda-2, tau-3]
-
-    Returns
-    -------
-    (loc, scale, skew) tuple of floats
-    """
-    c1, c2, c3 = 0.2906, 0.1882, 0.0442
-    d1, d2, d3 = 0.36067, -0.59567, 0.25361
-    d4, d5, d6 = -2.78861, 2.56096, -0.77045
-
-    t3 = abs(lmom[2])
-
-    if lmom[1] <= 0 or t3 >= 1.0:
-        raise ValueError("Invalid L-moments for Pearson III fitting")
-
-    loc = lmom[0]
-
-    if t3 <= 1e-6:
-        scale = lmom[1] * sqrt(pi)
-        skew = 0.0
-    else:
-        if t3 < 1.0 / 3.0:
-            t = pi * 3.0 * t3 * t3
-            alpha = (1.0 + c1 * t) / (t * (1.0 + t * (c2 + t * c3)))
-        else:
-            t = 1.0 - t3
-            alpha = t * (d1 + t * (d2 + t * d3)) / (1.0 + t * (d4 + t * (d5 + t * d6)))
-
-        alpha_root = sqrt(alpha)
-        beta = sqrt(pi) * lmom[1] * exp(lgamma(alpha) - lgamma(alpha + 0.5))
-        scale = beta * alpha_root
-        skew = -2.0 / alpha_root if lmom[2] < 0 else 2.0 / alpha_root
-
-    return loc, scale, skew
-
-
-# ---------------------------------------------------------------------------
-# Core: per-calendar-month gamma parameter fitting
-# ---------------------------------------------------------------------------
-
-def _fit_gamma(values_2d, data_start_year, cal_start, cal_end):
-    """Fit gamma distribution parameters (alpha, beta) per calendar month.
-
-    Parameters
-    ----------
-    values_2d      : ndarray of shape (years, 12)
-    data_start_year: int
-    cal_start, cal_end : int — calibration period (inclusive)
-
-    Returns
-    -------
-    (alphas, betas) each of shape (12,)
-    """
-    data_end_year = data_start_year + values_2d.shape[0]
-    if cal_start < data_start_year or cal_end > data_end_year:
-        cal_start = data_start_year
-        cal_end = data_end_year
-
-    i0 = cal_start - data_start_year
-    i1 = (cal_end - data_start_year) + 1
-    cal = values_2d[i0:i1, :].copy()
-    cal[cal == 0] = np.nan
-
-    means = np.nanmean(cal, axis=0)
-    log_means = np.log(means)
-    mean_logs = np.nanmean(np.log(cal), axis=0)
-    a = log_means - mean_logs
-    alphas = (1.0 + np.sqrt(1.0 + 4.0 * a / 3.0)) / (4.0 * a)
-    betas = means / alphas
-    return alphas, betas
-
-
-# ---------------------------------------------------------------------------
-# Core: per-calendar-month Pearson III parameter fitting via L-moments
-# ---------------------------------------------------------------------------
-
-def _fit_pearson(values_2d, data_start_year, cal_start, cal_end):
-    """Fit Pearson Type III parameters per calendar month via L-moments.
-
-    Parameters
-    ----------
-    values_2d      : ndarray of shape (years, 12)
-    data_start_year: int
-    cal_start, cal_end : int — calibration period (inclusive)
-
-    Returns
-    -------
-    (prob_zero, locs, scales, skews) each of shape (12,)
-    """
-    data_end_year = data_start_year + values_2d.shape[0]
-    if cal_start < data_start_year or cal_end > data_end_year:
-        cal_start = data_start_year
-        cal_end = data_end_year
-
-    i0 = cal_start - data_start_year
-    i1 = (cal_end - data_start_year) + 1
-    cal = values_2d[i0:i1, :]
-
-    prob_zero = np.zeros(12)
-    locs = np.zeros(12)
-    scales = np.zeros(12)
-    skews = np.zeros(12)
-
-    for m in range(12):
-        col = cal[:, m]
-        valid = col[~np.isnan(col)]
-        n_valid = len(valid)
-        n_zeros = np.sum(valid == 0)
-
-        if (n_valid - n_zeros) < 4:
-            continue
-
-        if n_zeros > 0:
-            prob_zero[m] = n_zeros / n_valid
-
-        try:
-            lmom = _estimate_lmoments(col)
-            if lmom[1] <= 0 or abs(lmom[2]) >= 1.0:
-                continue
-            loc, scale, skew = _pearson3_params_from_lmoments(lmom)
-            locs[m] = loc
-            scales[m] = scale
-            skews[m] = skew
-        except ValueError:
-            continue
-
-    return prob_zero, locs, scales, skews
-
-
-# ---------------------------------------------------------------------------
-# Core: gamma CDF -> probability-of-zero adjustment -> normal PPF
-# ---------------------------------------------------------------------------
-
-def _transform_gamma(values_2d, data_start_year, cal_start, cal_end):
-    """Transform values via gamma CDF to standard normal deviates.
-
-    Parameters
-    ----------
-    values_2d      : ndarray of shape (years, 12)
-    data_start_year: int
-    cal_start, cal_end : int
-
-    Returns
-    -------
-    ndarray of shape (years, 12) — normalised SPI/SPEI values
-    """
-    if np.all(np.isnan(values_2d)):
-        return values_2d
-
-    # probability of zero per month
-    prob_zero = (values_2d == 0).sum(axis=0) / values_2d.shape[0]
-
-    # replace zeros with NaN before fitting
-    v = values_2d.copy()
-    v[v == 0] = np.nan
-
-    alphas, betas = _fit_gamma(v, data_start_year, cal_start, cal_end)
-
-    gamma_cdf = scipy.stats.gamma.cdf(v, a=alphas, scale=betas)
-    probs = prob_zero + (1.0 - prob_zero) * gamma_cdf
-    probs = np.where(values_2d == 0, prob_zero, probs)   # a dry month is the driest case, not missing
-
-    return scipy.stats.norm.ppf(probs)
-
-
-# ---------------------------------------------------------------------------
-# Core: Pearson III CDF -> probability-of-zero adjustment -> normal PPF
-# ---------------------------------------------------------------------------
-
-def _transform_pearson(values_2d, data_start_year, cal_start, cal_end):
-    """Transform values via Pearson Type III CDF to standard normal deviates.
-
-    Parameters
-    ----------
-    values_2d      : ndarray of shape (years, 12)
-    data_start_year: int
-    cal_start, cal_end : int
-
-    Returns
-    -------
-    ndarray of shape (years, 12) — normalised SPI/SPEI values
-    """
-    if np.all(np.isnan(values_2d)):
-        return values_2d
-
-    prob_zero_arr, locs, scales, skews = _fit_pearson(
-        values_2d, data_start_year, cal_start, cal_end,
-    )
-
-    result = np.full_like(values_2d, np.nan)
-
-    for m in range(12):
-        col = values_2d[:, m]
-        if np.all(np.isnan(col)):
-            continue
-        sk, loc, sc = skews[m], locs[m], scales[m]
-        pz = prob_zero_arr[m]
-        if sc == 0 and loc == 0 and sk == 0:
-            continue
-
-        # Pearson III minimum/maximum possible value
-        alpha = 4.0 / (sk * sk) if sk != 0 else np.inf
-        min_possible = loc - (alpha * sc * sk) / 2.0 if sk != 0 else -np.inf
-
-        cdf_vals = scipy.stats.pearson3.cdf(col, sk, loc, sc)
-
-        # handle boundary cases
-        if sk >= 0:
-            cdf_vals[col <= min_possible] = 0.0005
-        else:
-            cdf_vals[col >= min_possible] = 0.9995
-
-        # zero and trace handling
-        zero_mask = (col < 0.0005) & (pz > 0)
-        trace_mask = (col < 0.0005) & (pz <= 0)
-        cdf_vals[zero_mask] = 0.0
-        cdf_vals[trace_mask] = 0.0005
-
-        probs = np.clip(pz + (1.0 - pz) * cdf_vals, 0.0, 1.0)
-        result[:, m] = scipy.stats.norm.ppf(probs)
-
-    return result
-
-
-def _transform_loglogistic(values_2d, data_start_year, cal_start, cal_end):
-    """Log-logistic fit per calendar month from unbiased L-moments (Beguería et al. 2014,
-    10.1002/joc.3887), written as generalised logistic; returns standard-normal scores."""
-    out = np.full(values_2d.shape, np.nan)
-    for m in range(values_2d.shape[1]):
-        l1, l2, t3 = _estimate_lmoments(values_2d[cal_start - data_start_year:cal_end - data_start_year + 1, m])
-        k = -t3 if abs(t3) > 1e-6 else 1e-6
-        alpha = l2 * math.sin(k * pi) / (k * pi)
-        xi = l1 - alpha * (1 / k - pi / math.sin(k * pi))
-        y = -np.log(np.maximum(1 - k * (values_2d[:, m] - xi) / alpha, 1e-300)) / k
-        out[:, m] = scipy.stats.norm.ppf(scipy.special.expit(y))
-    return out
-
-
-# ---------------------------------------------------------------------------
-# Public: low-level SPI on 1-D monthly arrays
-# ---------------------------------------------------------------------------
-
-def spi(precip, scale, data_start_year, cal_start, cal_end,
-        distribution='gamma'):
-    """Compute SPI (Standardized Precipitation Index).
-
-    Parameters
-    ----------
-    precip           : 1-D array of monthly precipitation [mm].
-                       Length must be a multiple of 12.
-    scale            : int — accumulation window (e.g. 3 for SPI-3).
-    data_start_year  : int — calendar year of the first value (January).
-    cal_start, cal_end : int — calibration period (inclusive years).
-    distribution     : 'gamma' (default) or 'pearson'.
-
-    Returns
-    -------
-    1-D numpy.ndarray of SPI values clipped to [-3.09, 3.09].
-    """
-    precip = np.asarray(precip, dtype=float).ravel()
-    original_length = len(precip)
-
-    # clip negatives
-    precip = np.clip(precip, 0.0, None)
-
-    # sliding sum
-    scaled = _sum_to_scale(precip, scale)
-
-    # reshape to (years, 12)
-    n = len(scaled)
-    pad_needed = (12 - n % 12) % 12
-    if pad_needed:
-        scaled = np.concatenate([scaled, np.full(pad_needed, np.nan)])
-    values_2d = scaled.reshape(-1, 12)
-
-    if distribution == 'gamma':
-        fitted = _transform_gamma(values_2d, data_start_year, cal_start, cal_end)
-    elif distribution == 'pearson':
-        fitted = _transform_pearson(values_2d, data_start_year, cal_start, cal_end)
-    else:
-        raise ValueError(f"Unsupported distribution: {distribution}")
-
-    result = np.clip(fitted.ravel(), _SPI_VALID_MIN, _SPI_VALID_MAX)
-    return result[:original_length]
-
-
-# ---------------------------------------------------------------------------
-# Public: low-level SPEI on 1-D monthly arrays
-# ---------------------------------------------------------------------------
-
-def spei(precip, pet, scale, data_start_year, cal_start, cal_end,
-         distribution='pearson'):
-    """Compute SPEI (Standardized Precipitation-Evapotranspiration Index).
-
-    Parameters
-    ----------
-    precip           : 1-D array of monthly precipitation [mm].
-    pet              : 1-D array of monthly PET [mm], same length.
-    scale            : int — accumulation window.
-    data_start_year  : int — calendar year of the first value (January).
-    cal_start, cal_end : int — calibration period (inclusive years).
-    distribution     : 'pearson' (default), 'gamma' or 'log-logistic'.
-
-    Returns
-    -------
-    1-D numpy.ndarray of SPEI values clipped to [-3.09, 3.09].
-    """
-    precip = np.asarray(precip, dtype=float).ravel()
-    pet = np.asarray(pet, dtype=float).ravel()
-    if precip.size != pet.size:
-        raise ValueError("precip and pet must have the same length")
-
-    p_minus_pet = precip - pet
-    original_length = len(p_minus_pet)
-
-    # Offset so all values are positive, for both distributions, as in
-    # climate_indices. Without it the Pearson III zero/trace handling (meant
-    # for precipitation) maps every negative P - PET to the lowest class.
-    # Fixed in ETkit; the course et_drought.py applied it to gamma only.
-    p_minus_pet = p_minus_pet + 1000.0
-
-    scaled = _sum_to_scale(p_minus_pet, scale)
-
-    n = len(scaled)
-    pad_needed = (12 - n % 12) % 12
-    if pad_needed:
-        scaled = np.concatenate([scaled, np.full(pad_needed, np.nan)])
-    values_2d = scaled.reshape(-1, 12)
-
-    if distribution == 'gamma':
-        fitted = _transform_gamma(values_2d, data_start_year, cal_start, cal_end)
-    elif distribution == 'pearson':
-        fitted = _transform_pearson(values_2d, data_start_year, cal_start, cal_end)
-    elif distribution == 'log-logistic':
-        fitted = _transform_loglogistic(values_2d, data_start_year, cal_start, cal_end)
-    else:
-        raise ValueError(f"Unsupported distribution: {distribution}")
-
-    result = np.clip(fitted.ravel(), _SPI_VALID_MIN, _SPI_VALID_MAX)
-    return result[:original_length]
-
-
-# ---------------------------------------------------------------------------
-# Public: high-level pandas wrapper for SPI
-# ---------------------------------------------------------------------------
-
-def compute_spi(prcp, scale=3, distribution='gamma',
-                calibration_start_year=None, calibration_end_year=None):
-    """Compute SPI from a precipitation pandas Series.
-
-    Parameters
-    ----------
-    prcp : pandas Series with DatetimeIndex — precipitation [mm].
-           If daily, resampled to monthly totals internally.
-    scale : int — accumulation months (default 3).
-    distribution : 'gamma' (default) or 'pearson'.
-    calibration_start_year, calibration_end_year : int or None.
-        Defaults to the full record.
-
-    Returns
-    -------
-    pandas Series of SPI values indexed by month.
-    """
-    _check_monthly_totals(prcp=prcp)
-    import pandas as pd
-
-    prcp = pd.Series(prcp, dtype=float).copy()
-
-    # resample to monthly if needed
-    freq = pd.infer_freq(prcp.index)
-    if freq is None or not freq.startswith('M'):
-        prcp_m = prcp.resample('MS').sum()
-        prcp_count = prcp.resample('MS').count()
-        prcp_m[prcp_count == 0] = np.nan
-    else:
-        prcp_m = prcp.copy()
-
-    # trim to full calendar years
-    first_jan = prcp_m.index[prcp_m.index.month == 1]
-    last_dec = prcp_m.index[prcp_m.index.month == 12]
-    if len(first_jan) == 0 or len(last_dec) == 0:
-        raise ValueError("Need at least one full calendar year of data")
-    start = first_jan[0]
-    # keep the months after the last December: pad to a full year, calibrate on
-    # complete years only, and cut the padding off again at the end
-    end = prcp_m.index[-1]
-    prcp_m = prcp_m[start:].reindex(pd.date_range(start, f"{end.year}-12-01", freq="MS"))
-
-    data_start_year = start.year
-    data_end_year = last_dec[-1].year
-    if calibration_start_year is None:
-        calibration_start_year = data_start_year
-    if calibration_end_year is None:
-        calibration_end_year = data_end_year
-
-    result = spi(
-        prcp_m.values, scale, data_start_year,
-        calibration_start_year, calibration_end_year,
-        distribution=distribution,
-    )
-
-    return pd.Series(result, index=prcp_m.index, name=f'SPI-{scale}').loc[:end]
-
-
-# ---------------------------------------------------------------------------
-# Public: high-level pandas wrapper for SPEI
-# ---------------------------------------------------------------------------
-
-def compute_spei(prcp, pet, scale=3, distribution='pearson',
-                 calibration_start_year=None, calibration_end_year=None):
-    """Compute SPEI from precipitation and PET pandas Series.
-
-    Supports ensemble computation: if *pet* is a DataFrame (e.g. from
-    ``compute_eto(..., method='all')``), computes SPEI for each column
-    and adds ensemble statistics (mean, std, min, max).
-
-    Parameters
-    ----------
-    prcp : pandas Series with DatetimeIndex — precipitation [mm].
-    pet  : pandas Series or DataFrame of PET [mm].
-    scale : int — accumulation months (default 3).
-    distribution : 'pearson' (default), 'gamma' or 'log-logistic'.
-    calibration_start_year, calibration_end_year : int or None.
-
-    Returns
-    -------
-    pandas Series (single PET) or DataFrame (ensemble).
-    """
-    _check_monthly_totals(prcp=prcp, pet=pet)
-    import pandas as pd
-
-    prcp = pd.Series(prcp, dtype=float).copy()
-
-    if isinstance(pet, pd.DataFrame):
-        return _compute_spei_ensemble(prcp, pet, scale, distribution,
-                                      calibration_start_year,
-                                      calibration_end_year)
-
-    pet = pd.Series(pet, dtype=float).copy()
-
-    # resample to monthly if needed
-    freq = pd.infer_freq(prcp.index)
-    if freq is None or not freq.startswith('M'):
-        prcp_m = prcp.resample('MS').sum()
-        pet_m = pet.resample('MS').sum()
-        prcp_count = prcp.resample('MS').count()
-        pet_count = pet.resample('MS').count()
-        prcp_m[prcp_count == 0] = np.nan
-        pet_m[pet_count == 0] = np.nan
-    else:
-        prcp_m = prcp.copy()
-        pet_m = pet.copy()
-
-    # trim to full calendar years
-    first_jan = prcp_m.index[prcp_m.index.month == 1]
-    last_dec = prcp_m.index[prcp_m.index.month == 12]
-    if len(first_jan) == 0 or len(last_dec) == 0:
-        raise ValueError("Need at least one full calendar year of data")
-    start = first_jan[0]
-    # keep the months after the last December: pad to a full year, calibrate on
-    # complete years only, and cut the padding off again at the end
-    end = prcp_m.index[-1]
-    prcp_m = prcp_m[start:].reindex(pd.date_range(start, f"{end.year}-12-01", freq="MS"))
-    pet_m = pet_m.reindex(prcp_m.index)
-    pet_m = pet_m.fillna(pet_m.groupby(pet_m.index.month).transform('mean'))
-
-    data_start_year = start.year
-    data_end_year = last_dec[-1].year
-    if calibration_start_year is None:
-        calibration_start_year = data_start_year
-    if calibration_end_year is None:
-        calibration_end_year = data_end_year
-
-    result = spei(
-        prcp_m.values, pet_m.values, scale, data_start_year,
-        calibration_start_year, calibration_end_year,
-        distribution=distribution,
-    )
-
-    return pd.Series(result, index=prcp_m.index, name=f'SPEI-{scale}').loc[:end]
-
-
-def _compute_spei_ensemble(prcp, pet_df, scale, distribution,
-                            calibration_start_year, calibration_end_year):
-    """Compute SPEI for each ET column in *pet_df* and return ensemble."""
-    import pandas as pd
-
-    frames = {}
-    for col in pet_df.columns:
-        result = compute_spei(prcp, pet_df[col], scale=scale,
-                              distribution=distribution,
-                              calibration_start_year=calibration_start_year,
-                              calibration_end_year=calibration_end_year)
-        suffix = col.replace('ETo_', '').replace('ETo', '')
-        if not suffix:
-            suffix = col
-        frames[suffix] = result.rename(f'spei_{suffix}')
-
-    combined = pd.concat(frames.values(), axis=1)
-
-    spei_cols = [c for c in combined.columns if c.startswith('spei_')]
-    if len(spei_cols) > 1:
-        combined['spei_mean'] = combined[spei_cols].mean(axis=1)
-        combined['spei_std'] = combined[spei_cols].std(axis=1)
-        combined['spei_min'] = combined[spei_cols].min(axis=1)
-        combined['spei_max'] = combined[spei_cols].max(axis=1)
-
-    return combined
+    p, cal_start, cal_end = _from_january(_monthly(prcp), calibration_start_year, calibration_end_year)
+    p, gap = _bridge_gaps(p)
+    e = _fill_with_month_mean(_monthly(pet).reindex(p.index))
+    e2 = None if e2 is None else _monthly_e2(e2, p.index) * MM_TO_INCHES
+    p_in, e_in = p.to_numpy() * MM_TO_INCHES, e.to_numpy() * MM_TO_INCHES
+    balance = _water_balance(awc_mm * MM_TO_INCHES, e_in, p_in, evaporation, e2, u_mm * MM_TO_INCHES)
+    year0 = p.index[0].year
+    z = _z_index(p_in, e_in, *balance, year0, cal_start, cal_end)
+    scpdsi, phdi, pmdi, z_calibrated = _self_calibrate(z, cal_start, cal_end, year0)
+    pdsi = _spells(z, _PALMER_MB, _PALMER_MB)[0]
+    return pd.DataFrame({"scpdsi": scpdsi, "pdsi": pdsi, "phdi": phdi, "pmdi": pmdi, "zindex": z_calibrated},
+                        index=p.index).mask(gap)
 
 
 def palmer_water_balance(prcp, pet, awc_mm=100, evaporation="palmer", e2=None, u_mm=9.0):
@@ -1552,13 +383,8 @@ def palmer_water_balance(prcp, pet, awc_mm=100, evaporation="palmer", e2=None, u
     layer is unchanged. Monthly integration: see ``_water_balance``.
     """
     _check_monthly_totals(prcp=prcp, pet=pet)
-    import pandas as pd
-    p, e = pd.Series(prcp, dtype=float), pd.Series(pet, dtype=float)
-    freq = pd.infer_freq(p.index[:5]) if len(p) > 4 else None
-    if not (freq or "").startswith("M"):
-        p, e = p.resample("MS").sum(min_count=1), e.resample("MS").sum(min_count=1)
-    (p, gap), e = _bridge_gaps(p.asfreq("MS")), e.asfreq("MS")
-    e = e.fillna(e.groupby(e.index.month).transform("mean"))
+    p, gap = _bridge_gaps(_monthly(prcp))
+    e = _fill_with_month_mean(_monthly(pet).reindex(p.index))
     et_, pr, r, ro, pro, loss, pl = _water_balance(awc_mm * MM_TO_INCHES, e.to_numpy() * MM_TO_INCHES,
                                                    p.to_numpy() * MM_TO_INCHES, evaporation,
                                                    None if e2 is None else _monthly_e2(e2, p.index) * MM_TO_INCHES,
@@ -1566,3 +392,119 @@ def palmer_water_balance(prcp, pet, awc_mm=100, evaporation="palmer", e2=None, u
     mm = 1 / MM_TO_INCHES
     return pd.DataFrame({"precip": p, "pet": e, "aet": et_ * mm, "recharge": r * mm, "runoff": ro * mm,
                          "loss": loss * mm, "storage": pro * mm}, index=p.index).mask(gap)
+
+
+# --- SPI and SPEI ------------------------------------------------------------------------------------------
+
+def _lmoments(x):
+    """Sample L-moments l1, l2 and L-skewness t3 :cite:p:`hosking_regional_1997`."""
+    x = np.sort(x)
+    n, i = len(x), np.arange(len(x))
+    b0, b1, b2 = x.mean(), (i / (n - 1) * x).mean(), (i * (i - 1) / ((n - 1) * (n - 2)) * x).mean()
+    l2 = 2 * b1 - b0
+    return b0, l2, (6 * b2 - 6 * b1 + b0) / l2
+
+
+def _cdf_gamma(x, sample):
+    """Gamma distribution, maximum likelihood approximation of Thom (1958)."""
+    sample = sample[sample > 0]
+    a = np.log(sample.mean()) - np.log(sample).mean()
+    shape = (1 + np.sqrt(1 + 4 * a / 3)) / (4 * a)
+    return stats.gamma.cdf(x, shape, scale=sample.mean() / shape)
+
+
+def _cdf_pearson(x, sample):
+    """Pearson type III from L-moments :cite:p:`hosking_regional_1997`."""
+    l1, l2, t3 = _lmoments(sample)
+    t = abs(t3)
+    if t < 1e-6:
+        return stats.norm.cdf(x, l1, l2 * sqrt(pi))
+    if t < 1 / 3:
+        s = 3 * pi * t ** 2
+        alpha = (1 + 0.2906 * s) / (s + 0.1882 * s ** 2 + 0.0442 * s ** 3)
+    else:
+        s = 1 - t
+        alpha = ((0.36067 * s - 0.59567 * s ** 2 + 0.25361 * s ** 3)
+                 / (1 - 2.78861 * s + 2.56096 * s ** 2 - 0.77045 * s ** 3))
+    scale = sqrt(pi * alpha) * l2 * np.exp(special.gammaln(alpha) - special.gammaln(alpha + 0.5))
+    return stats.pearson3.cdf(x, np.sign(t3) * 2 / sqrt(alpha), l1, scale)
+
+
+def _cdf_loglogistic(x, sample):
+    """Log-logistic from L-moments (Beguería et al. 2014), written as generalised logistic."""
+    l1, l2, t3 = _lmoments(sample)
+    k = -t3 if abs(t3) > 1e-6 else 1e-6
+    alpha = l2 * sin(k * pi) / (k * pi)
+    xi = l1 - alpha * (1 / k - pi / sin(k * pi))
+    return special.expit(-np.log(np.maximum(1 - k * (x - xi) / alpha, 1e-300)) / k)
+
+
+_CDF = {"gamma": _cdf_gamma, "pearson": _cdf_pearson, "log-logistic": _cdf_loglogistic}
+
+
+def _standardise(x, scale, distribution, cal_start, cal_end, name):
+    """Sums over ``scale`` months -> normal scores per calendar month, limited to +-3.09."""
+    if distribution not in _CDF:
+        raise ValueError(f"distribution must be one of {list(_CDF)}, not {distribution!r}")
+    x = x.rolling(scale).sum() if scale > 1 else x
+    out = pd.Series(np.nan, x.index, name=f"{name}-{scale}")
+    for m in range(1, 13):
+        now = x[x.index.month == m].dropna()
+        sample = now[(now.index.year >= cal_start) & (now.index.year <= cal_end)].to_numpy()
+        if (sample != 0).sum() < 4:
+            continue
+        dry = (sample == 0).mean()                                   # a month without rain is the driest case
+        cdf = np.where(now <= 0, 0.0, _CDF[distribution](now.to_numpy(), sample))
+        out[now.index] = stats.norm.ppf(dry + (1 - dry) * cdf).clip(-3.09, 3.09)
+    return out
+
+
+def compute_spi(prcp, scale=3, distribution="gamma", calibration_start_year=None, calibration_end_year=None):
+    """Standardized Precipitation Index :cite:p:`mckee_relationship_1993`.
+
+    Parameters
+    ----------
+    prcp: pandas.Series
+        Precipitation [mm], daily or monthly totals.
+    scale: int
+        Number of months that are summed.
+    distribution: str
+        'gamma' (default) or 'pearson'.
+    calibration_start_year, calibration_end_year: int, optional
+        Default: all complete years.
+
+    Returns
+    -------
+    pandas.Series, one value per month from the first January on.
+    """
+    _check_monthly_totals(prcp=prcp)
+    if distribution == "log-logistic":
+        raise ValueError("SPI: distribution must be 'gamma' or 'pearson'")
+    p, *cal = _from_january(_monthly(prcp).clip(lower=0), calibration_start_year, calibration_end_year)
+    return _standardise(p, scale, distribution, *cal, "SPI")
+
+
+def compute_spei(prcp, pet, scale=3, distribution="pearson", calibration_start_year=None,
+                 calibration_end_year=None):
+    """Standardized Precipitation-Evapotranspiration Index :cite:p:`vicente-serrano_multiscalar_2010`.
+
+    Parameters
+    ----------
+    prcp, pet: pandas.Series
+        Precipitation and reference ET [mm], daily or monthly totals.
+    scale: int
+        Number of months that are summed.
+    distribution: str
+        'pearson' (default), 'gamma' or 'log-logistic'.
+    calibration_start_year, calibration_end_year: int, optional
+        Default: all complete years.
+
+    Returns
+    -------
+    pandas.Series, one value per month from the first January on.
+    """
+    _check_monthly_totals(prcp=prcp, pet=pet)
+    p, *cal = _from_january(_monthly(prcp), calibration_start_year, calibration_end_year)
+    e = _fill_with_month_mean(_monthly(pet).reindex(p.index))
+    # ponytail: 1000 mm keep P - PET positive for the gamma distribution; the others do not depend on it
+    return _standardise(p - e + 1000, scale, distribution, *cal, "SPEI")

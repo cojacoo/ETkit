@@ -744,6 +744,7 @@ def priestley_taylor(
     -------
     pandas.Series or xarray.DataArray containing the calculated pootential
     evapotranspiration [mm d-1].
+
     Examples
     --------
     >>> pt = priestley_taylor(tmean, rn=rn, rh=rh)

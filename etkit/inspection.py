@@ -77,6 +77,7 @@ def consistent(Xa, base):
     - vapour pressure ea is the conserved humidity variable: if ea or the temperature
       changed, rh follows from ea and T; if only rh changed, ea follows from rh and T;
     - sunshine duration n scales with radiation rs.
+
     Used by :func:`elasticity` and :func:`scale_importance`.
     """
     from .meteo_utils import calc_e0
@@ -491,3 +492,37 @@ def phase_lag(y, rs, n_boot=200, weights=None, random_state=0):
     out = pd.Series(dict(lag=lag(blocks.sum(axis=0)), lo=lo, hi=hi, days=len(m)))
     out.attrs["boot"] = boot
     return out
+
+
+def mutual_information(x, y, given=None, k=8, random_state=0):
+    """How much ``x`` and ``y`` tell about each other [%], of any form and not only along a straight line.
+
+    Estimated from the ``k`` nearest neighbours :cite:p:`kraskov_estimating_2004` after both series are
+    ranked and mapped to a normal distribution, so units and skewness do not count. The result is
+    100 (1 - exp(-2 MI)) :cite:p:`linfoot_informational_1957`: the R² of a straight line that would carry the
+    same information. 0 = independent, 100 = each determines the other.
+
+    ``given``: a series whose information is already known. The result is then what ``x`` *adds* about ``y``
+    :cite:p:`frenzel_partial_2007`. Take the season out first if it should not count. Short records give a few
+    percent by chance: compare with a shuffled ``x``.
+    """
+    from scipy.spatial import cKDTree
+    from scipy.special import digamma, ndtri
+
+    d = pd.concat([pd.Series(s).rename(i) for i, s in enumerate([x, y] + ([] if given is None else [given]))],
+                  axis=1).dropna()
+    if len(d) <= k:
+        raise ValueError(f"mutual_information needs more than {k} pairs, got {len(d)}")
+    d = d.sample(frac=1, random_state=random_state).rank(method="first")     # ties in random order
+    d = ndtri(((d - 0.5) / len(d)).to_numpy())
+    radius = cKDTree(d).query(d, k + 1, p=np.inf)[0][:, -1] - 1e-12
+
+    def count(*cols):
+        tree = cKDTree(d[:, cols])
+        return digamma(tree.query_ball_point(d[:, cols], radius, p=np.inf, return_length=True))
+
+    if given is None:
+        mi = digamma(k) + digamma(len(d)) - np.mean(count(0) + count(1))
+    else:
+        mi = digamma(k) - np.mean(count(0, 2) + count(1, 2) - count(2))
+    return 100 * (1 - np.exp(-2 * max(mi, 0)))

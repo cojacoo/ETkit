@@ -1,32 +1,34 @@
 cff-version: 1.2.0
-message: "If you use this software, please cite it as below."
+message: "ETkit has no release yet. Please cite this repository, pyet (see references) and the papers of the methods you use."
+title: "ETkit: evapotranspiration methods and drought indices with a scikit-style API"
+type: software
+license: MIT
+version: 0.1.0.dev0
 authors:
-- family-names: "Vremec"
-  given-names: "Matevz"
-  orcid: "https://orcid.org/0000-0002-2730-494X"
-- family-names: "Collenteur"
-  given-names: "Matevz"
-  orcid: "https://orcid.org/0000-0001-7843-1538"
-- family-names: "Birk"
-  given-names: "Steffen"
-  orcid: "https://orcid.org/0000-0001-7474-3884"
-title: "Technical note: Improved handling of potential evapotranspiration in hydrological studies with PyEt"
-doi: https://doi.org/10.5194/hess-2022-417
-date-released: 2023
-url: "https://github.com/phydrus/pyet"
-preferred-citation:
-    type: journal
+  - family-names: Jackisch
+    given-names: Conrad
+  - family-names: Vremec
+    given-names: Matevz
+    orcid: "https://orcid.org/0000-0002-2730-494X"
+  - family-names: Collenteur
+    given-names: Raoul A.
+    orcid: "https://orcid.org/0000-0001-7843-1538"
+  - family-names: Birk
+    given-names: Steffen
+    orcid: "https://orcid.org/0000-0001-7474-3884"
+references:
+  - type: article
+    title: "PyEt v1.3.1: a Python package for the estimation of potential evapotranspiration"
     authors:
-    - family-names: "Vremec"
-      given-names: "Matevz"
-      orcid: "https://orcid.org/0000-0002-2730-494X"
-    - family-names: "Collenteur"
-      given-names: "Matevz"
-      orcid: "https://orcid.org/0000-0001-7843-1538"
-    - family-names: "Birk"
-      given-names: "Steffen"
-      orcid: "https://orcid.org/0000-0001-7474-3884"
-    doi: "https://doi.org/10.5194/hess-2022-417"
-    journal: "Hydrol. Earth Syst. Sci. Discuss. [preprint]"
-    year: "2023"
-    title: "Technical note: Improved handling of potential evapotranspiration in hydrological studies with PyEt"
+      - family-names: Vremec
+        given-names: Matevz
+      - family-names: Collenteur
+        given-names: Raoul A.
+      - family-names: Birk
+        given-names: Steffen
+    journal: "Geoscientific Model Development"
+    volume: 17
+    start: 7083
+    end: 7103
+    year: 2024
+    doi: 10.5194/gmd-17-7083-2024

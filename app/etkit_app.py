@@ -4,11 +4,13 @@ Run from the repository root:
 
     streamlit run app/etkit_app.py
 
-Tab 1 demonstrates ETkit with two ICOS eddy-covariance stations (DE-Tha spruce
-forest, DE-RuS crop). Tab 2 takes any meteorological table (CSV) and returns
-ET0 and ETa estimates for download.
+1. Explore: methods and data series against measured ET at five stations (data in the repository).
+2. Your data: ET0, ETa and drought indices from any meteorological table (CSV), for download.
+3. Find a method: which methods run on the data you have.
+4. Half-hourly: two ICOS stations (data to be downloaded).
 """
 
+import contextlib
 import io
 import sys
 from pathlib import Path
@@ -16,14 +18,19 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import plotly.express as px
+import plotly.io as pio
 import streamlit as st
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "analysis"))
 import etkit as et  # noqa: E402
+import explore  # noqa: E402
+
+pio.templates.default = "none"
 
 DATA = REPO / "docs" / "examples" / "data"
-st.set_page_config(page_title="ETkit demo", layout="wide")
+st.set_page_config(page_title="ETkit", layout="wide")
 
 # ---------------------------------------------------------------------------
 # Shared helpers
@@ -95,19 +102,49 @@ def line(df, title, ylab="mm/d"):
 
 
 # ---------------------------------------------------------------------------
-# Tab 1: ICOS demo
+# Tab 1: explore
+# ---------------------------------------------------------------------------
+
+prepare = st.cache_data(explore.prepare, show_spinner="Running the methods …")
+
+
+def explore_tab():
+    st.markdown("The stations are examples. Look first for what stays the same when you change the station, then for what does not.")
+    c1, c2 = st.columns(2)
+    station = c1.selectbox("Station", list(explore.STATIONS), index=1, format_func=explore.STATIONS.get)
+    state = c2.radio("Soil", explore.STATES, horizontal=True,
+                     help="Dry: soil water below the threshold at which ET starts to fall, estimated from the other years.")
+    methods = st.multiselect("Methods", explore.METHODS, default=["pm_fao56", "priestley_taylor", "lascam"])
+    p = prepare(station)
+    st.plotly_chart(explore.course(p, methods), use_container_width=True)
+    st.subheader("What do methods and data know about measured ET?")
+    st.markdown("Season taken out: this is about the differences from day to day. 100 % would determine measured ET; below the "
+                "dotted line a bar means nothing.")
+    try:
+        st.plotly_chart(explore.information(p, methods, state), use_container_width=True)
+    except ValueError as reason:
+        st.info(str(reason))
+    st.subheader("Does a method respond like real ET?")
+    st.markdown("A method can have the right mean and still respond to the wrong thing. Compare dry and wet soil.")
+    st.plotly_chart(explore.response(p, methods, state), use_container_width=True)
+    st.caption("Rain-free days of the growing season. The buckets (lascam, evap_5, evap_7) are calibrated on the odd years, the "
+               "information is calculated on the even years. Details: notebook 14. **Data:** " + str(p["citation"]))
+
+
+# ---------------------------------------------------------------------------
+# Tab 4: half-hourly ICOS data
 # ---------------------------------------------------------------------------
 
 SITES = {
     "DE-Tha Tharandt (spruce forest)": dict(
-        files=["ICOSETC_DE-Tha_FLUXES_INTERIM_L2.zip", "ICOSETC_DE-Tha_METEOSENS_INTERIM_L2.zip"],
+        files=["ICOSETC_DE-Tha_FLUXES_INTERIM_L2.parquet", "ICOSETC_DE-Tha_METEOSENS_INTERIM_L2.parquet"],
         lat=50.962597, lon=13.565333, elevation=388.0, wind_height=42.0, canopy_height=28.0, biome="ENF",
         cite="Bernhofer, C., Eichelmann, U., Gruenwald, T., Hehn, M., Mauder, M., Moderow, U., Prasse, H. (2026). "
              "ETC L2 Fluxes from Tharandt, 2019-12-31–2026-08-31, ICOS RI, https://hdl.handle.net/11676/F22igefE9VGd6NvMWEEUpbUS; "
              "ETC L2 Meteosens from Tharandt, https://hdl.handle.net/11676/T6BDB6vk1ebUqqW-LmokEqgD "
              "(ICOS ETC L2 INTERIM release 2026-2, https://doi.org/10.18160/JX1S-VXZQ). ICOS CC BY 4.0 licence."),
     "DE-RuS Selhausen (crop)": dict(
-        files=["ICOSETC_DE-RuS_FLUXNET_FLUXMET_HH_2019-2026_v1.3_r1.zip"],
+        files=["ICOSETC_DE-RuS_FLUXNET_FLUXMET_HH_2019-2026_v1.3_r1.parquet"],
         lat=50.865906, lon=6.4471445, elevation=106.0, wind_height=None, canopy_height=None, biome="CRO",
         cite="Schmidt, M., Bagheri, S., Becker, N., Dolfus, D., Esser, O., Graf, A., Haustein, A., Kettler, M., "
              "Kummer, S., Mattes, J. (2026). ETC L2 Fluxnet (half-hourly) from Selhausen Juelich, 2018-12-31–2026-08-31, "
@@ -144,7 +181,8 @@ def icos_tab():
     missing = [f for f in s["files"] if not (DATA / f).exists()]
     if missing:
         st.warning("Download from the ICOS Carbon Portal (https://data.icos-cp.eu) after accepting the licence, "
-                   f"and put into `docs/examples/data/`: {', '.join(missing)}")
+                   "put the zips into `docs/examples/data/` and run `python analysis/icos_zip_to_parquet.py`. "
+                   f"Missing: {', '.join(missing)}")
         return
     hh, day = load_site(name)
     c1, c2, c3 = st.columns(3)
@@ -210,7 +248,10 @@ UNITS = {
     "pressure": {"kPa": 1.0, "hPa": 0.1},
     "precip": {"mm per time step": 1.0},
     "n": {"hours": 1.0},
+    "et_obs": {"mm d-1": 1.0, "W m-2 (latent heat)": 0.0864 / 2.45},
+    "swc": {"vol-%": 1.0, "fraction 0–1": 100.0},
 }
+LABELS = {"et_obs": "measured ET, if any", "swc": "soil water, if any"}
 TEMPLATE = pd.DataFrame({"date": pd.date_range("2024-06-01", periods=3).strftime("%Y-%m-%d"),
                          "T_mean_C": [17.2, 19.0, 15.1], "T_max_C": [23.0, 25.4, 19.8], "T_min_C": [11.0, 12.6, 10.3],
                          "RH_pct": [68, 61, 80], "SW_in_Wm2": [230, 265, 120], "wind_ms": [2.1, 3.0, 1.5],
@@ -236,7 +277,7 @@ def own_tab():
     grid = st.columns(3)
     for i, (var, units) in enumerate(UNITS.items()):
         with grid[i % 3]:
-            mapping[var] = st.selectbox(et.registry.UNITS.get(var, var), cols, key=f"c_{var}")
+            mapping[var] = st.selectbox(LABELS.get(var) or et.registry.UNITS.get(var, var), cols, key=f"c_{var}")
             factors[var] = units[st.selectbox("unit", list(units), key=f"u_{var}", label_visibility="collapsed")]
     st.markdown("**Site**")
     c = st.columns(5)
@@ -295,6 +336,34 @@ def own_tab():
                         use_container_width=True)
         st.caption("Bucket: MARRMoT evap_19 (LASCAM) with p1 = 1, p2 = 0.6; uncalibrated. CR: monthly means, "
                    "valid for areas, not for single fields. Choose and calibrate in Python (`et.AET(...).fit`).")
+    if "et_obs" in X and X.et_obs.notna().sum() >= 100:
+        st.subheader("Against your measured ET")
+        sims = {**{f"ET0: {m}": pet[m] for m in pet}, **aet}
+        table = pd.DataFrame({k: scores(v, X.et_obs) for k, v in sims.items()}).T
+        mi = et.inspection.mutual_information
+        no_season = lambda s: s - s.groupby(s.index.month).transform("mean")
+        info = {k: mi(no_season(v), no_season(X.et_obs)) for k, v in sims.items() if v.notna().sum() > 100}
+        table["information [%]"] = pd.Series(info)
+        st.dataframe(table.style.format({"r": "{:.2f}", "KGE": "{:.2f}", "bias": "{:+.0%}", "n": "{:.0f}", "information [%]": "{:.0f}"}),
+                     use_container_width=True)
+        st.caption("Information: what the method tells about measured ET from day to day, the season taken out (notebook 14). "
+                   "Nothing is calibrated. The complementary (CR) methods are monthly values and have little to say here.")
+        if "swc" in X and X.swc.notna().sum() >= 100:
+            ref = pet[pet_name]
+            added = mi(no_season(X.swc), no_season(X.et_obs), given=no_season(ref))
+            st.markdown(f"Your soil water adds **{added:.0f} %** to what {pet_name} tells about measured ET.")
+
+    if "precip" in X and X.index.year.nunique() >= 10:
+        st.subheader("Drought indices")
+        try:
+            e0 = pet[pet_name]
+            drought = pd.DataFrame({"SPI-3": et.indices.compute_spi(X.precip), "SPEI-3": et.indices.compute_spei(X.precip, e0),
+                                    "scPDSI": et.indices.compute_scpdsi(X.precip, e0, awc_mm=smax).scpdsi})
+            st.plotly_chart(line(drought, f"Drought indices (PET = {pet_name}; below 0 = dry)", "index"), use_container_width=True)
+            st.caption("From 10 years on, better 30. Each index is relative to your own record.")
+        except ValueError as reason:
+            st.info(str(reason))
+
     result = pd.concat([X, pet.add_prefix("ET0_"), aet.add_prefix("ETa_")], axis=1)
 
     st.subheader("Hourly ET0 (optional)")
@@ -309,9 +378,20 @@ def own_tab():
 
 # ---------------------------------------------------------------------------
 
+def find_tab():
+    have = st.multiselect("What data do you have?", sorted(et.registry.DRIVERS), default=["tmean", "tmax", "tmin", "rh", "lat"],
+                          format_func=lambda d: f"{d}: {et.registry.UNITS[d]}" if d in et.registry.UNITS else d)
+    found = et.catalogue(needs=set(have))
+    st.dataframe(found, use_container_width=True)
+    if len(found):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            et.info(st.selectbox("Explain", list(found.index)))
+        st.code(out.getvalue(), language=None)
+
+
 st.title("ETkit: evapotranspiration toolkit")
-tab1, tab2 = st.tabs(["ICOS demo (DE-Tha, DE-RuS)", "Your data → ET0 and ETa"])
-with tab1:
-    icos_tab()
-with tab2:
-    own_tab()
+for tab, content in zip(st.tabs(["Explore stations", "Your data", "Find a method", "Half-hourly (ICOS)"]),
+                        [explore_tab, own_tab, find_tab, icos_tab]):
+    with tab:
+        content()

@@ -75,18 +75,18 @@ def _cdi2(prev, dry, sm, fa, stay, max_recovery):
 def cdi(spi1, spi3, z_sm, z_fapar=None, spi_lag=0, max_recovery=4, version=4, snow=None, off_season=None):
     """Classify the Combined Drought Indicator of the European Drought Observatory.
 
-    spi1, spi3 : monthly SPI-1 and SPI-3.
-    z_sm, z_fapar : dekadal soil-moisture and fAPAR anomalies (:func:`dekadal_anomaly`).
-        Without fAPAR the stages 3 (alert) and 6 cannot occur.
-    spi_lag : 0 = a dekad sees the SPI of its own month (hindsight); 1 = of the previous
-        month (what is known in real time). EDO uses the last 30 and 90 days instead.
-    version : 4 = the operational CDI v4.1 (:cite:t:`edo_cdi_2026`), 2 = the published CDI-v2
-        (:cite:t:`cammalleri_revision_2021`). Version 4 also ignores negative fAPAR anomalies when
-        SPI-1 > 1 (too wet).
-    snow : dekadal, True = snow on the ground: soil and fAPAR anomalies are ignored.
-    off_season : dekadal, True = no crop on the field: fAPAR anomalies are ignored.
-    max_recovery : version 2 only, longest stay in stage 5 or 6 [dekads]. The paper gives the limit of
-        4 but not what follows; here the class that a full return to normal (z >= 0) would give.
+    - spi1, spi3 : monthly SPI-1 and SPI-3.
+    - z_sm, z_fapar : dekadal soil-moisture and fAPAR anomalies (:func:`dekadal_anomaly`).
+      Without fAPAR the stages 3 (alert) and 6 cannot occur.
+    - spi_lag : 0 = a dekad sees the SPI of its own month (hindsight); 1 = of the previous
+      month (what is known in real time). EDO uses the last 30 and 90 days instead.
+    - version : 4 = the operational CDI v4.1 (:cite:t:`edo_cdi_2026`), 2 = the published CDI-v2
+      (:cite:t:`cammalleri_revision_2021`). Version 4 also ignores negative fAPAR anomalies when
+      SPI-1 > 1 (too wet).
+    - snow : dekadal, True = snow on the ground: soil and fAPAR anomalies are ignored.
+    - off_season : dekadal, True = no crop on the field: fAPAR anomalies are ignored.
+    - max_recovery : version 2 only, longest stay in stage 5 or 6 [dekads]. The paper gives the limit of
+      4 but not what follows; here the class that a full return to normal (z >= 0) would give.
 
     Returns a Series of stages 0-6 (see ``CDI_CLASSES``). Dekads with missing input are NaN
     and the next one continues from the last known stage.
@@ -127,11 +127,11 @@ def compute_cdi(precip, swc, fapar=None, baseline=None, spi_lag=0, version=4, sn
     dry soil can also start an event without dry precipitation; ``version=2`` is
     :cite:t:`cammalleri_revision_2021`.
 
-    precip : daily or monthly-total precipitation [mm], ideally 30 years, from any start before swc.
-    swc, fapar : daily soil water (any linear unit: only the anomaly counts) and fAPAR
-        (NDVI works alike). ``fapar=None``: watch and warning only.
-    snow, off_season : daily True/False: snow on the ground; no crop on the field. A dekad counts
-        when most of its days do. EDO uses satellite snow and crop maps.
+    - precip : daily or monthly-total precipitation [mm], ideally 30 years, from any start before swc.
+    - swc, fapar : daily soil water (any linear unit: only the anomaly counts) and fAPAR
+      (NDVI works alike). ``fapar=None``: watch and warning only.
+    - snow, off_season : daily True/False: snow on the ground; no crop on the field. A dekad counts
+      when most of its days do. EDO uses satellite snow and crop maps.
 
     Returns a dekadal DataFrame: cdi (0-6), stage, spi1, spi3, z_sm, z_fapar.
     """

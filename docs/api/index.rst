@@ -1,20 +1,41 @@
-API-docs
-========
-This section contains the Documentation of the Application Programming
-Interface (API) of pyet. The information in this section is automatically
-created from the documentation strings in original Python code. In the
-left-hand menu you will find the different categories of the API documentation.
+API
+===
+
+Created from the docstrings. Start with :func:`etkit.catalogue` and :func:`etkit.info` to find a method.
 
 .. currentmodule:: etkit
 
 .. autosummary::
-    :toctree: ./generated
-    :nosignatures:
-    :recursive:
+   :toctree: generated
+   :nosignatures:
 
-    combination
-    temperature
-    radiation
-    meteo_utils
-    rad_utils
-    utils
+   combination
+   temperature
+   radiation
+   pet_extra
+   aet.bucket
+   aet.budyko
+   aet.complementary
+   aet.jpl
+   aet.mod16
+   aet.morton
+   aet.optimality
+   aet.stress
+   aet.thermal
+   partition.canopy
+   partition.interception
+   partition.surface
+   indices.drought
+   indices.combined
+   indices.simple
+   registry
+   estimators
+   inspection
+   downscale
+   forcing.standard
+   forcing.dwd
+   forcing.icos
+   forcing.meteostat
+   meteo_utils
+   rad_utils
+   utils

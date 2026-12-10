@@ -129,7 +129,8 @@ def etc_l2(fluxes, meteo, lat_deg, lon, elevation, wind_height=None, min_cov=0.7
     else it stays at measurement height. The grass profile is only a convention
     over tall forest.
 
-    Observed ET [mm d-1]:
+    Observed ET [mm d-1]::
+
       et_obs      from LE after mean-diurnal-course gap filling
                   (days with < 50 % measured half-hours are NaN)
       et_obs_ebc  et_obs × ebc_ratio: energy-balance closure correction that
@@ -138,7 +139,8 @@ def etc_l2(fluxes, meteo, lat_deg, lon, elevation, wind_height=None, min_cov=0.7
                   style); outside [0.5, 2] or undefined: the median ratio
       et_cov      share of measured LE half-hours
 
-    Light and CO2:
+    Light and CO2::
+
       ppfd        incoming PPFD [mol m-2 d-1]
       fapar       fraction of absorbed PAR, 1 - (PPFD_OUT + PPFD_BC_IN)/PPFD_IN
                   (one below-canopy sensor; PAR reflected by the soil ignored)

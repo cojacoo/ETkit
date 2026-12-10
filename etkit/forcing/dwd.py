@@ -150,14 +150,14 @@ def ambav(name_or_id, start=None, end=None):
 
     Returns a DataFrame [mm d-1, soil moisture in % of available water]:
 
-    ========  ==============================================================
-    pet_fao   VPGFAO, FAO-56 grass reference ET
-    pet_haude VPGH, Haude potential ET over grass
-    aet_grass_sand / aet_grass_loam   VRGS_AG / VRGL_AG, actual ET of grass
-    aet_wheat_sand / aet_wheat_loam   VRWS_AG / VRWL_AG, winter wheat
-    aet_maize_sand / aet_maize_loam   VRMS_AG / VRML_AG, maize
-    sm_grass_sand / sm_grass_loam     BFGS_AG / BFGL_AG, soil moisture 0–60 cm
-    ========  ==============================================================
+    ==================================  ==============================================================
+    pet_fao                             VPGFAO, FAO-56 grass reference ET
+    pet_haude                           VPGH, Haude potential ET over grass
+    aet_grass_sand / aet_grass_loam     VRGS_AG / VRGL_AG, actual ET of grass
+    aet_wheat_sand / aet_wheat_loam     VRWS_AG / VRWL_AG, winter wheat
+    aet_maize_sand / aet_maize_loam     VRMS_AG / VRML_AG, maize
+    sm_grass_sand / sm_grass_loam       BFGS_AG / BFGL_AG, soil moisture 0–60 cm
+    ==================================  ==============================================================
     """
     sid = station(name_or_id)["station_id"]
     raw = pd.read_csv(io.BytesIO(_get(f"{AMBAV}derived_germany_soil_daily_historical_v2_{sid}.txt.gz")),

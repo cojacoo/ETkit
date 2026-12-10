@@ -25,13 +25,6 @@ K_PAR = 0.5    # extinction coefficient for PAR, LAI from fIPAR (Fisher et al. 2
 BETA = 1.0     # [kPa] sensitivity of the soil-moisture proxy to VPD (Fisher et al. 2008)
 
 
-def fapar_from_ndvi(ndvi):
-    """fAPAR and fIPAR from NDVI as in the JPL code: SAVI = 0.45 NDVI + 0.132,
-    fAPAR = 1.3632 SAVI - 0.048, fIPAR = NDVI - 0.05 (Fisher et al. 2008)."""
-    savi = 0.45 * ndvi + 0.132
-    return np.clip(1.3632 * savi - 0.048, 0, 1), np.clip(np.clip(ndvi, 0, 1) - 0.05, 0, 1)
-
-
 def optimum_temperature(tmax, rn, fapar, vpd):
     """Topt of Fisher et al. (2008): Tmax of the month in which
     Rn * Tmax * fAPAR / VPD peaks (monthly means of the record)."""
