@@ -17,11 +17,11 @@ from publications or used for comparison, and no code of theirs is included. Thi
 | [pyTSEB for Renner et al.](https://github.com/ClaireBrenner/pyTSEB_Renner_et_al2018), C. Brenner (from H. Nieto's pyTSEB) | GPL-3 | reference runs for our TSEB-PT |
 | [2018_DiurnalEvaporation](https://github.com/ClaireBrenner/2018_DiurnalEvaporation) and [phaselag](https://github.com/laubblatt/phaselag), M. Renner, C. Brenner et al. | GPL-3 | method of the phase-lag test (Renner et al. 2019) |
 | [PyDRGHT](https://github.com/TerziTB/PyDRGHT), T. B. Terzi | MIT | guide for drought events, MSDI, rank-based indices and the log-logistic SPEI; re-implemented |
-| R package [SPEI](https://cran.r-project.org/package=SPEI), S. Beguería and S. M. Vicente-Serrano | GPL-2 | treatment of hot months in Thornthwaite |
+| R package [SPEI](https://cran.r-project.org/package=SPEI), S. Beguería and S. M. Vicente-Serrano | GPL (≥ 2) | treatment of hot months in Thornthwaite |
 | [geeet](https://github.com/kaust-halo/geeet), KAUST | MIT | surveyed for PT-JPL and TSEB |
 | [MARRMoT](https://github.com/wknoben/MARRMoT), W. Knoben et al. | GPL-3 | equations of the bucket stress functions, as published (Knoben et al. 2019) |
 | R package [Evapotranspiration](https://cran.r-project.org/package=Evapotranspiration), D. Guo et al. | GPL (≥ 2) | benchmark values and the description of Morton's models |
-| R package [scPDSI](https://cran.r-project.org/package=scPDSI), R. Zhong et al. | GPL | results compared; source not read |
+| R package [scPDSI](https://cran.r-project.org/package=scPDSI), R. Zhong et al. | GPL-3 | results compared; source not read |
 
 ETkit runs on numpy, pandas, scipy and xarray; the interface follows scikit-learn.
 
