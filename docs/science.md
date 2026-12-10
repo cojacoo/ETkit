@@ -740,7 +740,7 @@ The user questioned "Palmer's internal ET" and suspected more problems.
 Tested whether the +15–32 % AET bias at DE-Tha comes from Palmer's surface layer evaporating at
 the potential rate. Option `evaporation="two_stage"` in `palmer_water_balance`, `compute_scpdsi`,
 `scpdsi_from_mm`, `scpdsi` and `_water_balance`; the default `"palmer"` is bit-identical to the
-previous code (regression test pins the values of commit 19b74ac).
+previous code (a regression test pins the values).
 
 - **Stage-2 rate** `partition.shokri_or(tmean, rh, d=0.25, porosity=0.40)`, Shokri & Or (2011)
   eq. 3: e2 = (θa^2.5/φ)·D_atm·(C_sat − C∞)/ξ.
