@@ -47,7 +47,7 @@ The [full list](THIRD_PARTY.md) has all software, licences and roles, the [bibli
 
 Besides practical concerns, this collection is motivated by an overarching question: *what does each method assume about how a landscape evaporates, and is that what we measure?* Some answers are [below](#what-we-found).
 
-Status: early development (version 0.1.0), by Conrad Jackisch (TU Bergakademie Freiberg).
+Status: early development (version 0.1.0), by [Conrad Jackisch](https://orcid.org/0000-0001-7389-1201) (TU Bergakademie Freiberg).
 
 ## How it is organised
 

@@ -9,6 +9,8 @@ date-released: 2026-12-10
 authors:
   - family-names: Jackisch
     given-names: Conrad
+    affiliation: "TU Bergakademie Freiberg"
+    orcid: "https://orcid.org/0000-0001-7389-1201"
 references:
   - type: article
     title: "PyEt v1.3.1: a Python package for the estimation of potential evapotranspiration"
