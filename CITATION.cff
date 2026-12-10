@@ -3,6 +3,7 @@ message: "ETkit has no release yet. Please cite this repository, pyet (see refer
 title: "ETkit: evapotranspiration methods and drought indices with a scikit-style API"
 type: software
 license: MIT
+repository-code: "https://github.com/cojacoo/ETkit"
 version: 0.1.0.dev0
 authors:
   - family-names: Jackisch

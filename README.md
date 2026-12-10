@@ -58,7 +58,8 @@ All 78 methods are registered consistently with their inputs, units, time step, 
 ## How to use it
 
 ```
-pip install -e .              # in a copy of this repository
+git clone https://github.com/cojacoo/ETkit.git && cd ETkit
+pip install -e .              # the package
 pip install -e .[examples]    # with everything for the notebooks and the app
 ```
 
@@ -83,7 +84,7 @@ As documentation and testbed, we provide documentation pages (below), example no
   See [app/README.md](app/README.md).
 - **Interactive notebook:** [00_explore.ipynb](docs/examples/00_explore.ipynb), one page with menus.
   [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/cojacoo/ETkit/main?urlpath=lab/tree/docs/examples/00_explore.ipynb)
-  starts it in the browser without installation (as soon as this repository is public).
+  starts it in the browser without installation.
 - **Example notebooks:** [fourteen lessons](docs/examples/README.md), from a first PET to the comparison behind the next section.
 
 | more                              | |
@@ -152,7 +153,13 @@ Every method is a hypothesis about what limits evaporation. Set against measurem
 - *Forest in rain:* add interception (`et.partition.gash`).
 - *Reference ET for irrigation:* FAO-56, with a crop and a stress coefficient. That is what it was made for.
 
-**Limits.** Five stations are examples, not a sample of the world. Measured ET is corrected to close the energy balance, which ties it to radiation. At the Mediterranean forest, rain stands in for soil water. Importance and information show association, not cause. Please raise issues or fork if you want to contribute.
+**Limits.** Five stations are examples, not a sample of the world. Measured ET is corrected to close the energy balance, which ties it to radiation. At the Mediterranean forest, rain stands in for soil water. Importance and information show association, not cause. Please [raise issues](https://github.com/cojacoo/ETkit/issues) or fork if you want to contribute.
+
+## AI statement
+
+ETkit was written in collaboration with an AI assistant (Claude, Anthropic), which drafted code, tests and documentation under the direction of
+Conrad Jackisch. The code has been reviewed and tested ([checks](docs/checks.md)), but it may still contain errors. Please verify results before you rely on them, and
+[report](https://github.com/cojacoo/ETkit/issues) what you find.
 
 ## Citing and acknowledging
 
