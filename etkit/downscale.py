@@ -10,6 +10,13 @@ sun; the daily mean is conserved exactly. Two shapes:
 - ``"sine"``: a half sine between sunrise and sunset, as in the course code
   (``dwd.daylight``); slightly broader than ``"cosz"`` in the morning and evening.
 
+Optional aerodynamic term: given sub-daily vapour pressure deficit ``vpd``, the
+weight becomes ``rad_share * w_sun + (1 - rad_share) * w_vpd`` with ``w_vpd`` the
+daytime VPD normalised per day. VPD peaks in the afternoon, so ET shifts later
+than the sun, as observed (phase lag, :cite:t:`renner_using_2019`). A
+``rad_share`` near the Priestley-Taylor share of the radiative term (~0.75) is a
+reasonable default.
+
 ETkit keeps rates in daily units, so the output is a rate [mm d-1] (or
 [MJ m-2 d-1]) at each sub-daily step whose daily mean equals the input value.
 
@@ -38,7 +45,8 @@ def _solar(index, lat_deg, lon, utc_offset):
     return cosz, solar_hour, ws
 
 
-def weights(days, lat_deg, lon, freq="1h", shape="cosz", utc_offset=None, night_fraction=0.0):
+def weights(days, lat_deg, lon, freq="1h", shape="cosz", utc_offset=None, night_fraction=0.0,
+            vpd=None, rad_share=0.75):
     """Sub-daily weights (summing to 1 per day) for the days in ``days``.
 
     Parameters
@@ -51,6 +59,10 @@ def weights(days, lat_deg, lon, freq="1h", shape="cosz", utc_offset=None, night_
         (ICOS and FLUXNET: UTC+1 in central Europe; DWD hourly: UTC). Default:
         round(lon/15).
     night_fraction: share of the daily total spread evenly over the night steps.
+    vpd: optional sub-daily vapour pressure deficit [kPa] at ``freq`` (same
+        timestamps); mixes an aerodynamic weight into the daytime shape. Days
+        without VPD fall back to the sun shape.
+    rad_share: share of the sun-shaped weight when ``vpd`` is given (0..1).
     """
     utc_offset = round(lon / 15) if utc_offset is None else utc_offset
     days = pd.DatetimeIndex(days).normalize().unique()
@@ -70,6 +82,11 @@ def weights(days, lat_deg, lon, freq="1h", shape="cosz", utc_offset=None, night_
     w = pd.Series(w, index=idx)
     day = idx.normalize()
     w = w / w.groupby(day).transform("sum")
+    if vpd is not None:
+        v = pd.Series(vpd, dtype=float).reindex(idx).clip(lower=0).where(w > 0, 0.0).fillna(0.0)
+        vsum = v.groupby(day).transform("sum")
+        wv = (v / vsum.replace(0, np.nan)).fillna(w)                            # no VPD that day: sun shape
+        w = rad_share * w + (1 - rad_share) * wv
     if night_fraction:
         night = (w == 0).astype(float)
         n_night = night.groupby(day).transform("sum").replace(0, np.nan)
@@ -78,7 +95,8 @@ def weights(days, lat_deg, lon, freq="1h", shape="cosz", utc_offset=None, night_
     return w
 
 
-def to_subdaily(daily, lat_deg, lon, freq="1h", shape="cosz", utc_offset=None, night_fraction=0.0):
+def to_subdaily(daily, lat_deg, lon, freq="1h", shape="cosz", utc_offset=None, night_fraction=0.0,
+                vpd=None, rad_share=0.75):
     """Disaggregate a daily series (rate, e.g. PET [mm d-1] or rs [MJ m-2 d-1]) to ``freq``.
 
     Returns rates in the same daily units at each sub-daily step; their daily
@@ -86,8 +104,9 @@ def to_subdaily(daily, lat_deg, lon, freq="1h", shape="cosz", utc_offset=None, n
     per step (e.g. mm per hour = rate / 24). See :func:`weights` for the arguments.
 
     >>> pet_hourly = et.downscale.to_subdaily(pet_daily, 50.96, 13.57, freq="1h", utc_offset=1)
+    >>> pet_hourly = et.downscale.to_subdaily(pet_daily, 50.96, 13.57, "1h", utc_offset=1, vpd=vpd_hourly)
     """
     daily = pd.Series(daily, dtype=float)
-    w = weights(daily.index, lat_deg, lon, freq, shape, utc_offset, night_fraction)
+    w = weights(daily.index, lat_deg, lon, freq, shape, utc_offset, night_fraction, vpd, rad_share)
     n = w.groupby(w.index.normalize()).transform("size")
     return (daily.reindex(w.index.normalize()).to_numpy() * w * n).rename(daily.name)

@@ -30,7 +30,7 @@ A method's own requirements (e.g. Haude needs 14:00 values) are shown by `et.inf
 | + precipitation, long record | — | drought indices: `compute_spi`, `compute_spei`, `compute_scpdsi`, `edi`; `palmer_water_balance`; + soil water (, fAPAR): `compute_cdi` |
 | + net radiation and fAPAR (vegetation) | — | `pt_jpl`, `pt_jpl_sm` (+ soil water), `pm_jpl` (biome), `tan2023` (+ PPFD, CO₂; weekly) |
 | half-hourly flux-tower data with longwave radiation | any daily method on daily means | `stic`, `tseb_pt` (surface temperature; tall forest is their hardest case) |
-| daily ET0 but hourly needed | `et.downscale.to_subdaily` (sun-shaped, daily total conserved) | same for ETa |
+| daily ET0 but hourly needed | `et.downscale.to_subdaily` (sun-shaped, daily total conserved; optional `vpd=` mixes in afternoon VPD weight) | same for ETa |
 
 ET0 is the demand of a **reference grass**. For other surfaces use crop coefficients
 (`partition.fao56_dual_kc`), a bucket model calibrated to your surface, or the vegetation models.

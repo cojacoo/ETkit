@@ -61,3 +61,19 @@ def test_downscale_conserves_daily_mean_and_follows_sun():
     w = et.downscale.weights(d.index, 51.0, 13.6, "30min", utc_offset=1)
     assert np.allclose(w.groupby(w.index.normalize()).sum(), 1)
     assert (w.between_time("22:00", "02:00") == 0).all()                 # no sun at night in June
+
+
+def test_downscale_vpd_shifts_peak_to_afternoon_and_conserves():
+    d = pd.Series([3.0, 5.0], index=pd.date_range("2023-06-01", periods=2))
+    idx = pd.date_range("2023-06-01", periods=48, freq="1h")
+    h = idx.hour.to_numpy()
+    vpd = pd.Series(np.clip(np.sin(np.pi * (h - 9) / 12), 0, None) * 2.0, index=idx)   # peaks 15:00
+    sun = et.downscale.to_subdaily(d, 51.0, 13.6, "1h", utc_offset=1)
+    mix = et.downscale.to_subdaily(d, 51.0, 13.6, "1h", utc_offset=1, vpd=vpd, rad_share=0.5)
+    assert np.allclose(mix.resample("D").mean(), d)
+    assert np.allclose(et.downscale.to_subdaily(d, 51.0, 13.6, "1h", utc_offset=1, vpd=vpd, rad_share=1.0), sun)
+    centroid = lambda s: (s * (s.index.hour + 0.5)).groupby(s.index.normalize()).sum() / s.groupby(s.index.normalize()).sum()
+    assert (centroid(mix) > centroid(sun) + 0.5).all()                  # afternoon shift
+    assert (mix[sun == 0] == 0).all()                                    # no ET at night from VPD
+    nan_day = et.downscale.to_subdaily(d, 51.0, 13.6, "1h", utc_offset=1, vpd=vpd.iloc[:24])
+    assert np.allclose(nan_day.iloc[24:], sun.iloc[24:])                 # missing VPD → sun shape
